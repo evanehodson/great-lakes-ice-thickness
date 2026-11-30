@@ -24,8 +24,8 @@ h = max(0, k · sqrt(max(0, S − C1 · ln d)) − m · P)
 | `m` | 0.3318 | melt per thaw degree-hour |
 | `C0` | 0 | fitted to zero and fixed |
 
-`S` is cumulative freezing degree-days from 1 March, `P` is cumulative positive
-degree-hours over the same window, both on a 0.1° ERA5 grid; `d` comes from a
+`S` is cumulative freezing degree-days from 1 October, `P` is cumulative positive
+degree-hours over 1 March – 31 July, both on a 0.1° ERA5 grid; `d` comes from a
 static bathymetry raster. The ramp runs dark navy (0 cm) to white (≥ 20.32 cm =
 8 in). Out-of-scope water (Erie, Ontario, St Clair, connecting rivers) is drawn
 as flat dark water and never as ice.
@@ -45,6 +45,11 @@ ice-free and would look empty.
 
 Inland lakes fade in between about 1.8× and 3.2× zoom: at statewide view a 10 ha
 lake is about 0.3 px, so its honest average would read as noise.
+
+On a phone the page uses a half-resolution layer set (0.95 MB instead of 2.3 MB)
+so the PNG decode does not exhaust the tab's memory. `?lite=1` forces that path
+on a desktop; `?diag=1` shows a device report on the page itself, which is the
+only practical way to see a handset's WebGL limits without a console.
 
 ## Run locally
 
@@ -85,6 +90,10 @@ git push -f origin gh-pages
 
 Then, if the site still 404s, force a build:
 `POST /repos/{owner}/{repo}/pages/builds`.
+
+Assets are cached for about ten minutes. When changing the viewer, bump the
+`?v=` query on `style.css` and `app.js` in `web/index.html` so a phone that has
+the old page cached fetches the new one.
 
 `web/.nojekyll` must stay: without it Pages runs Jekyll over the 87 MB of PNG
 and gzip files and the build stalls for ten minutes, serving 404 until it

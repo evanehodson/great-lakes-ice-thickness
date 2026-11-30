@@ -91,6 +91,22 @@ def block_depth(depth: np.ndarray, water: np.ndarray, keep: np.ndarray
     return out
 
 
+def half(arr: np.ndarray) -> np.ndarray:
+    """2x2 mean with rounding.
+
+    Coverage (0/255) and the depth code are both linear in the mean: depth is
+    stored premultiplied by coverage, so averaging the two and dividing in the
+    shader recovers the same code. This is exactly mipmap level 1, but baked into
+    a small file so a phone does not have to decode the full raster first.
+    """
+    h, w = arr.shape
+    if h % 2 or w % 2:
+        arr = np.pad(arr, ((0, h % 2), (0, w % 2)))
+    a = arr.astype(np.uint16)
+    return ((a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]
+             + 2) // 4).astype(np.uint8)
+
+
 def bathy_union(meta: dict) -> np.ndarray:
     """3 arc-second bathy-water union, rebuilt from the three NOAA tiles."""
     import rasterio
@@ -137,20 +153,38 @@ def main() -> None:
             out = WEB / f"{meta['name']}_{kind}.png"
             Image.fromarray(arr, mode="L").save(out, optimize=True,
                                                 compress_level=9)
+
+        # Phone variant: half resolution (12 arc-second). A phone cannot decode
+        # the 35-70 MB raw rasters in JavaScript without a long stall and a large
+        # memory spike, so it gets files that are already the size it will upload.
+        cov_m, dep_m = half(cov), half(dep)
+        mobile = dict(width=int(cov_m.shape[1]), height=int(cov_m.shape[0]),
+                      step=WEB_STEP * 2, left=meta["left"], top=meta["top"])
+        for kind, arr in (("cov", cov_m), ("dep", dep_m)):
+            name = f"{meta['name']}_{kind}_m.png"
+            Image.fromarray(arr, mode="L").save(WEB / name, optimize=True,
+                                                compress_level=9)
+            mobile[kind] = name
+
         inscope = (cov > 0) & (dep < CONTEXT)
         dmax = float(np.exp(dep[inscope].max() / SCALE)) if inscope.any() else 0
         size = sum((WEB / f"{meta['name']}_{k}.png").stat().st_size
                    for k in ("cov", "dep"))
+        msize = sum((WEB / mobile[k]).stat().st_size for k in ("cov", "dep"))
         lines.append(
             f"{meta['name']}: {meta['width']}x{meta['height']} -> "
             f"{cov.shape[1]}x{cov.shape[0]} ({cov.size / 1e6:.1f} M cells), "
             f"block rule {mode}, in-scope water "
             f"{100 * inscope.sum() / cov.size:.2f}% of bbox, "
             f"depth max {dmax:.1f} m, {size / 1e6:.2f} MB")
+        lines.append(
+            f"  phone {cov_m.shape[1]}x{cov_m.shape[0]} "
+            f"({cov_m.size / 1e6:.1f} M cells), {msize / 1e6:.2f} MB")
         layers.append(dict(name=meta["name"], cov=f"{meta['name']}_cov.png",
                            dep=f"{meta['name']}_dep.png",
                            width=int(cov.shape[1]), height=int(cov.shape[0]),
-                           left=meta["left"], top=meta["top"], step=WEB_STEP))
+                           left=meta["left"], top=meta["top"], step=WEB_STEP,
+                           mobile=mobile))
 
     manifest = dict(
         crs="EPSG:4269",

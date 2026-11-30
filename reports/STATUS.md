@@ -1,6 +1,6 @@
 # STATUS — lake ice thickness map
 
-**Last updated:** 2026-11-10 (web viewer shipped; default opening view fixed)
+**Last updated:** 2026-11-30 (phone layer set, tab icon, deploy fix)
 **Read this first.** Single source of truth for project state.
 `reports/data-audit.md` holds the detailed source inventory.
 `reports/artifacts.md` holds the cross-source artifact audit and the
@@ -1123,8 +1123,47 @@ Newest last. Kept so the project can be resumed from this file alone.
 - **Docs encoding repaired.** A PowerShell `Get-Content -Raw` / `Set-Content
   -Encoding utf8` round-trip (Windows PowerShell 5.1 reads BOM-less UTF-8 as
   cp1252) had double-encoded this file and `model-v1.md`, turning every em dash
-  into `â€”` and every `±`, `°`, `≥` into mojibake. Fixed with
+  into `—` and every `±`, `°`, `≥` into mojibake. Fixed with
   `python/repair_double_encoded.py`, which reverses only the mojibake runs and
   leaves correctly encoded text alone, after backing up to `*.bak-mojibake`.
   Do not use PowerShell `Set-Content` to rewrite these reports; use the editor
   or Python with an explicit `encoding="utf-8"`.
+
+**2026-11-30 - tab icon, phone-sized layers, and why mobile never had a chance**
+- **The mobile build was never published.** `v1.1` (mobile layout, touch
+  controls, in-page PNG decoder) was committed to `main` at 04:29 UTC on
+  2026-11-10, thirteen minutes before the last Pages build. But Pages serves
+  `gh-pages`, which was still at `f7d26d4`, and a push to `main` does not update
+  it. The page a phone loaded was therefore the pre-mobile build. Republished
+  from `gh-pages` at the new commit; `?v=` query strings on `style.css` and
+  `app.js` also defeat the ten-minute Pages cache.
+- **Phone textures are now built, not derived in the browser.** The old path
+  decoded the 6″ rasters (35 MB and 70 MB of raw bytes) in JavaScript and then
+  halved them. That decode is the memory spike that loses a handset's WebGL
+  context. `build_web_layers.py` now also writes 12″ `*_m.png` files (0.95 MB
+  total, 13 MB raw) and a `mobile` block in `layers/manifest.json`; a
+  coarse-pointer device loads those directly, a desktop keeps the 6″ files.
+- **Landscape overlap fixed.** On short viewports wider than 760 px (phone
+  landscape, short desktop windows) the fixed offsets put the controls on top of
+  the disclaimer and scroll hint. Both groups are now flex rows under
+  `@media (max-height: 520px)`. Measured at 844×390 and 568×320: no overlaps and
+  180–250 px of map still visible.
+- **One-finger scroll at the fitted view.** Pointer capture is taken only once
+  zoomed in, or for a second finger, so a swipe on the map scrolls to the
+  notebook instead of being captured by the canvas.
+- **A phone failure can now report itself.** The error panel prints the browser,
+  GPU renderer, limits and viewport with a Copy button; late script errors no
+  longer leave a silent blank page; a dropped season fetch retries once and
+  keeps the current season on screen. `?diag=1` prints a full device report over
+  the map.
+- **Tab icon** from `python/make_favicon.py`: SVG, ICO (16/32/48), a 32 px PNG
+  and an opaque 180 px Apple touch icon.
+- `web/README.md` rewritten in UTF-8 (it still had PowerShell mojibake) and now
+  documents the phone path, `?lite=1` and `?diag=1`.
+- Also fixed: the Method text and the root README said `S` accumulates from
+  1 March. It resets on 1 October; `P` is the 1 March–31 July term.
+- **Not yet verified on a real handset.** The phone path was exercised on a
+  desktop with `?lite=1` (1.0 s to ready vs 2.2 s full; 0.4 s vs 1.5 s decode),
+  layout measured in 320×568, 390×844, 844×390 and 568×320 iframes, and the
+  in-browser PNG decoder checked byte-for-byte against PIL on both a phone and a
+  full layer. Next: open `?diag=1` on the phone and read the report.

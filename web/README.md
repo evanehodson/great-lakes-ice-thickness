@@ -24,8 +24,8 @@ computer on the same network, run `python python\serve_web.py --host 0.0.0.0`
 and open `http://<this-machine-LAN-IP>:8000/`.
 
 Requirements: a browser with WebGL2 and `DecompressionStream` (Chrome/Edge 80+,
-Firefox 113+, Safari 16.4+). The page shows a readable error if either is
-missing, or if the GPU's maximum texture size is below 8192 px.
+Firefox 113+, Safari 16.4+). The page shows a readable error, with a copyable
+device report, if either is missing.
 
 ## Controls
 
@@ -40,6 +40,9 @@ missing, or if the GPU's maximum texture size is below 8192 px.
 | Drag | pan |
 | Wheel | zooms once you are zoomed in; at the fitted view it scrolls the page, so the notes below stay reachable |
 | `Ctrl`/`Cmd` + wheel | zoom from any state |
+
+On a touch screen, one finger scrolls the page at the fitted view and pans once
+zoomed in; pinch zooms. The `+`/`−`/`Fit` buttons do the same without a gesture.
 
 `?season=1966` in the URL opens that season. The page opens on **1 February of
 the most recent season**, not on 1 October, because a season starts with no ice
@@ -56,6 +59,10 @@ Method, Results, Read more. The view is sized from the canvas aspect ratio, not
 from the raster extent, so the map reaches every edge with no letterbox; the
 shader paints land wherever the view runs past the data. Drawing stops while the
 map is scrolled out of view.
+
+Portrait phones stack the title and legend at the top and the hint, disclaimer
+and controls at the bottom. Short screens (phone landscape) switch those two
+groups to flex rows, so the controls can never land on top of the disclaimer.
 
 ## What is drawn
 
@@ -86,7 +93,8 @@ web/layers/gl_cov.png             coverage, 0/255
 web/layers/gl_dep.png             depth code; 255 = out-of-scope water
 web/layers/inland_cov.png
 web/layers/inland_dep.png
-web/layers/manifest.json          bounds, 6" step, decode rules
+web/layers/*_m.png                half-resolution copies for phones
+web/layers/manifest.json          bounds, step, decode rules, mobile variant
 ```
 
 Why coverage **and** depth instead of one byte: a single mipmapped byte averages
@@ -97,17 +105,36 @@ recovers `code = dep·255/cov`; coverage then blends the shoreline against land.
 Season files are 1 Oct → 30 Jun. S resets on 1 October, P is defined 1 March –
 31 July, and stopping at 30 June avoids the August step where P returns to zero
 while S is still large. Seasons are fetched on demand, the next two prefetched,
-and four kept in GPU memory.
+and four kept in GPU memory (three on a phone).
+
+## Phones
+
+A phone gets the half-resolution layer set listed under `mobile` in
+`layers/manifest.json` (12 arc-second; 0.95 MB instead of 2.3 MB, 13 MB of raw
+pixels instead of 105 MB). The full-resolution files are 35 MB and 70 MB after
+PNG decode; decoding and then halving them in JavaScript was the memory spike
+that lost the WebGL context on a handset. The phone files are already the size
+that will be uploaded, so no decode-then-halve pass is needed.
+
+`?lite=1` forces the phone path on a desktop, so the code path can be exercised
+without a handset. It is not a substitute for trying it on the phone.
+
+`?diag=1` prints a device report over the map: WebGL2 support, GPU renderer and
+limits, canvas size, which layer files were chosen, bytes fetched, decode and
+season times, and the current season/frame. Open
+`https://evanehodson.github.io/great-lakes-ice-thickness/?diag=1` on a phone and
+the report can be read (and copied) on the screen itself.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `index.html` | markup, legend, controls, disclaimer |
-| `style.css` | dark UI |
-| `app.js` | WebGL2 renderer, season streaming, zoom/pan, labels |
-| `fields/` | per-season S/P, 89.3 MB total (git-ignorable build output) |
-| `layers/` | 6" coverage + depth textures, 2.3 MB total |
+| `style.css` | dark UI, portrait and landscape phone layouts |
+| `app.js` | WebGL2 renderer, season streaming, zoom/pan, labels, diagnostics |
+| `favicon.svg`, `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png` | tab and home-screen icon |
+| `fields/` | per-season S/P, 85 MB total (build output) |
+| `layers/` | 6" coverage + depth textures, 2.3 MB, plus 0.95 MB phone copies |
 
 ## Checks
 
@@ -115,6 +142,7 @@ and four kept in GPU memory.
   checks it against the shoreline gate.
 - `python python\validate_shader.py --samples shader_samples.json` compares GPU
   pixels with a Python reference. See `reports/model-v1.md` §9 for the result.
+- `python python\make_favicon.py` regenerates every icon size.
 - When checking the page itself, use a **composited** screenshot or
   `document.elementFromPoint()`. `canvas.toDataURL()` and `gl.readPixels()` see
   only the canvas, so they cannot detect a DOM element drawn over it — an empty
