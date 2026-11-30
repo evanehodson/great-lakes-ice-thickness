@@ -6,7 +6,10 @@
 <meta name="theme-color" content="#05080d">
 <title>Great Lakes ice thickness, 1950–2025</title>
 <meta name="description" content="Modelled lake ice thickness for Lake Superior, Lake Michigan, Lake Huron and Michigan inland lakes, 1950–2025. Model guidance, not a measurement.">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=20261130">
 </head>
 <body>
 
@@ -64,6 +67,7 @@
 
   <div id="loading">Loading…</div>
   <div id="error" hidden></div>
+  <div id="diag" hidden></div>
 </section>
 
 <main id="notebook">
@@ -76,7 +80,7 @@
     </p>
     <p class="formula">h = max(0, k·√(max(0, S − C<sub>1</sub>·ln d)) − m·P)</p>
     <p>
-      where <em>S</em> is cumulative freezing degree-days from 1 March, <em>P</em>
+      where <em>S</em> is cumulative freezing degree-days from 1 October, <em>P</em>
       is cumulative positive degree-hours over 1 March – 31 July, and <em>d</em>
       is water depth. Depth enters logarithmically, so a shallow bay freezes
       further than a deep basin under the same weather. Constants are fitted on
@@ -134,6 +138,6 @@
 
 </main>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261130"></script>
 </body>
 </html>

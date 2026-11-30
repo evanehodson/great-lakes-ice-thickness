@@ -347,16 +347,74 @@ body {
 #error {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 28px max(20px, env(safe-area-inset-right)) 28px max(20px, env(safe-area-inset-left));
   background: var(--bg);
   color: #e8b4b4;
   font-size: 13px;
   line-height: 1.6;
   text-align: center;
-  white-space: pre-wrap;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
 }
+
+#error p { margin: 0; max-width: 560px; }
+#error pre {
+  max-width: 640px;
+  max-height: 45vh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  background: rgba(20, 30, 44, 0.7);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: #9fb5c9;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#error button {
+  padding: 10px 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(140, 190, 225, 0.35);
+  background: rgba(30, 70, 110, 0.35);
+  color: #dcecfb;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ?diag=1 — a report readable on a handset, for when a phone misbehaves and no
+   console is available. */
+#diag {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  max-height: 76svh;
+  overflow: auto;
+  padding: 10px 12px;
+  background: rgba(3, 7, 12, 0.94);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  color: #b9d4ea;
+  font: 10px/1.55 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-overflow-scrolling: touch;
+}
+#diag[hidden] { display: none; }
 
 /* An author `display` rule overrides the UA stylesheet's [hidden] { display:none },
    so without this the full-screen error panel stays painted over the map even when
@@ -588,14 +646,49 @@ ul.links a:hover { border-bottom-color: var(--accent); }
   #stage { min-height: 0; }
   .kicker, #titleblock .sub, .legend-note { display: none; }
   #titleblock h1 { font-size: 20px; }
-}
 
-@media (max-width: 760px) and (max-height: 520px) {
-  #top { flex-direction: row; justify-content: space-between; align-items: flex-start; }
-  #dock { flex-direction: row; flex-wrap: wrap; align-items: center; }
-  #disclaimer { order: 1; flex: 1 1 0; }
-  #scrollhint { order: 2; margin-left: auto; align-self: center; }
-  #controls { order: 3; flex: 1 1 100%; flex-wrap: nowrap; }
+  /* Landscape used the desktop fixed offsets, which put the controls on top of
+     the disclaimer and the scroll hint. Make both groups real flex rows so the
+     wrap decides the height, and the controls still end up at the bottom. */
+  #top, #dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 10px;
+    padding-left: calc(16px + env(safe-area-inset-left));
+    padding-right: calc(16px + env(safe-area-inset-right));
+    pointer-events: none;
+  }
+  #top {
+    top: 0;
+    padding-top: calc(10px + env(safe-area-inset-top));
+    justify-content: space-between;
+  }
+  #dock {
+    bottom: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+
+  #titleblock, #legend, #controls, #disclaimer, #scrollhint {
+    position: static;
+    transform: none;
+  }
+  #titleblock { max-width: 46vw; }
+  #legend { width: 190px; padding: 8px 10px 7px; }
+  #controls {
+    order: 3;
+    flex: 1 1 100%;
+    width: auto;
+    flex-wrap: nowrap;
+    padding: 7px 12px 8px;
+  }
   .scrub { order: 0; flex: 1 1 auto; }
   .speed { margin-left: 0; }
+  #disclaimer { order: 1; flex: 1 1 0; max-width: none; padding: 0 4px; }
+  #scrollhint { order: 2; margin-left: auto; align-self: center; padding: 2px; }
 }

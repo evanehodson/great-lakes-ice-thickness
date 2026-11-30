@@ -15,9 +15,13 @@
 const FPS = 12;
 /* Phones have far less GPU memory than a desktop, and a tab that overshoots it
    loses its WebGL context, which leaves a blank canvas under working chrome.
-   Coarse-pointer devices therefore get smaller layer textures and a shorter
-   season cache. Raise MOBILE_TEX_CAP to 8192 if your phone copes. */
-const COARSE = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+   Coarse-pointer devices get half-resolution layer textures, a shorter season
+   cache, and no 70 MB PNG decode in JavaScript. `?lite=1` forces the same path
+   on a desktop so it can be tested without a handset. */
+const QS = new URLSearchParams(location.search);
+const DIAG = QS.has("diag");
+const COARSE = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
+  || QS.has("lite");
 const MOBILE_TEX_CAP = 4096;
 const MAX_CACHE = COARSE ? 3 : 4;
 const MAX_ZOOM = 10;
@@ -196,15 +200,101 @@ function deviceInfo() {
     bits.push("maxLayers " + gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
   } catch (_) { /* context may already be gone */ }
   bits.push("dpr " + (window.devicePixelRatio || 1));
-  return "\n\n[" + bits.join(" | ") + "]";
+  bits.push(COARSE ? "lite" : "full");
+  return bits.join(" | ");
+}
+
+let failed = false;
+
+/* ?diag=1 prints a report on the page, because a phone has no console. */
+function diagText(extra) {
+  const gl = state.gl;
+  const lines = [
+    "Great Lakes ice — device report",
+    "when: " + new Date().toISOString(),
+    "url: " + location.href,
+    "browser: " + navigator.userAgent,
+    "viewport: " + innerWidth + "×" + innerHeight + " css, dpr " + (window.devicePixelRatio || 1),
+    "canvas: " + state.pxW + "×" + state.pxH + " px, dpr used " + state.dpr,
+    "mode: " + (COARSE ? "lite (half-resolution layers)" : "full") +
+      (QS.has("lite") ? " [forced]" : ""),
+    "webgl2: " + (gl ? "yes" : "no"),
+    "ready: " + state.ready
+  ];
+  if (gl) {
+    lines.push("renderer: " + (state.renderer || "unavailable"));
+    try {
+      lines.push("max texture: " + gl.getParameter(gl.MAX_TEXTURE_SIZE) +
+                 ", max array layers: " + gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) +
+                 ", context lost: " + gl.isContextLost());
+    } catch (_) { /* context may be gone */ }
+  }
+  if (state.layers) {
+    for (const k of ["gl", "inland"]) {
+      const l = state.layers[k];
+      lines.push(`${k}: ${l.width}×${l.height}, step ${(+l.step).toFixed(6)}, ${l.cov} + ${l.dep}`);
+    }
+  }
+  const res = performance.getEntriesByType("resource");
+  const kb = (part) => Math.round(res.filter((e) => e.name.includes(part))
+    .reduce((s, e) => s + (e.transferSize || 0), 0) / 1024);
+  lines.push("fetched: layers " + kb("/layers/") + " KB, fields " + kb("/fields/") + " KB");
+  if (state.diag) {
+    const d = state.diag;
+    if (d.layers.length) {
+      lines.push("decode: " + d.layers.map((x) => `${x[0]} ${x[1]} ms`).join(", "));
+    }
+    if (d.seasonMs != null) lines.push("season load: " + d.seasonMs + " ms");
+    if (d.readyMs != null) lines.push("time to ready: " + d.readyMs + " ms");
+  }
+  if (state.curIndex >= 0 && state.cur) {
+    lines.push("showing: " + state.seasons[state.curIndex].label + ", frame " +
+               (state.frame + 1) + "/" + state.cur.n + ", date " + $("dateLabel").textContent);
+  }
+  if (extra) lines.push("", extra);
+  return lines.join("\n");
+}
+
+function showDiag(extra) {
+  if (!DIAG) return;
+  const d = $("diag");
+  d.hidden = false;
+  d.textContent = diagText(extra);
 }
 
 function fail(msg) {
-  const e = $("error");
-  e.hidden = false;
-  e.textContent = msg + deviceInfo();
-  $("loading").classList.add("done");
+  if (failed) return;
+  failed = true;
   console.error(msg);
+  const e = $("error");
+  const details = [
+    "URL: " + location.href,
+    "Browser: " + navigator.userAgent,
+    "GPU: " + (deviceInfo() || "unavailable"),
+    "Viewport: " + innerWidth + "×" + innerHeight + " css px"
+  ].join("\n");
+  e.hidden = false;
+  e.textContent = "";
+  const p = document.createElement("p");
+  p.textContent = msg;
+  const pre = document.createElement("pre");
+  pre.textContent = details;
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Copy details";
+  copy.addEventListener("click", () => {
+    const text = msg + "\n\n" + details;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => { copy.textContent = "Copied"; },
+        () => { copy.textContent = "Select the text above"; });
+    } else {
+      copy.textContent = "Select the text above";
+    }
+  });
+  e.append(p, pre, copy);
+  $("loading").classList.add("done");
+  showDiag(msg);
 }
 
 function progress(msg) {
@@ -400,15 +490,28 @@ function fieldTexture(gl, w, h, n, data) {
   return t;
 }
 
+/* One retry: a phone on a moving network fails the first request often enough
+   that a single dropped fetch should not freeze the season slider. */
+async function fetchSeason(meta) {
+  let last;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch("fields/" + meta.file, { cache: "force-cache" });
+      if (!r.ok) throw new Error(`${meta.file}: HTTP ${r.status}`);
+      return await r.arrayBuffer();
+    } catch (err) {
+      last = err;
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+  }
+  throw last;
+}
+
 async function loadSeason(i) {
   if (state.cache.has(i)) return state.cache.get(i);
   const meta = state.seasons[i];
   let buf = state.prefetch.get(i);
-  if (!buf) {
-    const r = await fetch("fields/" + meta.file, { cache: "force-cache" });
-    if (!r.ok) throw new Error(`${meta.file}: HTTP ${r.status}`);
-    buf = await r.arrayBuffer();
-  }
+  if (!buf) buf = await fetchSeason(meta);
   state.prefetch.delete(i);
   const raw = await gunzip(buf);
   const dv = new DataView(raw);
@@ -460,9 +563,13 @@ async function showSeason(i) {
     if (token !== state.seq) return;   // a newer request has superseded this one
     state.cur = entry;
     state.curIndex = i;
-    state.frame = 0;
+    // Keep the same point in the season when the reader moves the slider, so a
+    // jump from one year to another shows the same calendar date rather than
+    // resetting to 1 October, when there is no ice anywhere.
+    state.frame = Math.max(0, Math.min(state.frame, entry.n - 1));
     state.ready = true;
     $("season").value = String(i);
+    updateReadout();
     prefetch(i + 1);
     prefetch(i + 2);
   } finally {
@@ -676,6 +783,11 @@ async function boot() {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
   if (!gl) throw new Error("This page needs WebGL2, which this browser did not provide.");
   state.gl = gl;
+  state.diag = { t0: performance.now(), layers: [], seasonMs: null, readyMs: null };
+  try {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    if (ext) state.renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+  } catch (_) { /* optional extension */ }
   const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const texCap = Math.min(maxTex, COARSE ? MOBILE_TEX_CAP : 8192);
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -686,13 +798,22 @@ async function boot() {
   canvas.addEventListener("webglcontextrestored", () => location.reload());
 
   progress("Loading…");
+  const slow = setTimeout(() => {
+    if (!state.ready) {
+      progress("Still loading. A slow connection can take a while; the map is about 2 MB on a phone.");
+    }
+  }, 12000);
   const [layers, fields] = await Promise.all([
     fetchJSON("layers/manifest.json"),
     fetchJSON("fields/manifest.json")
   ]);
+  // The manifest carries a half-resolution `mobile` variant. A phone decodes and
+  // uploads that instead of the 35-70 MB full rasters, which is the difference
+  // between a few MB and a few hundred MB of peak memory during decode.
+  const pick = (l) => (COARSE && l.mobile ? { ...l, ...l.mobile } : l);
   state.layers = {
-    gl: layers.layers.find((l) => l.name === "gl"),
-    inland: layers.layers.find((l) => l.name === "inland")
+    gl: pick(layers.layers.find((l) => l.name === "gl")),
+    inland: pick(layers.layers.find((l) => l.name === "inland"))
   };
   const g = state.layers.gl;
   state.base = {
@@ -733,16 +854,22 @@ async function boot() {
 
   // Fetch the (small, compressed) files together, but decode and upload them one
   // at a time so only one raster is ever expanded in memory.
-  const names = ["gl_cov", "gl_dep", "inland_cov", "inland_dep"];
-  const keys = ["glCov", "glDep", "inCov", "inDep"];
-  const files = await Promise.all(names.map(async (n) => {
-    const r = await fetch(`layers/${n}.png`, { cache: "force-cache" });
-    if (!r.ok) throw new Error(`layers/${n}.png: HTTP ${r.status}`);
+  const wanted = [
+    { key: "glCov", file: g.cov, label: "Great Lakes outline" },
+    { key: "glDep", file: g.dep, label: "Great Lakes depth" },
+    { key: "inCov", file: state.layers.inland.cov, label: "inland lakes" },
+    { key: "inDep", file: state.layers.inland.dep, label: "inland depth" }
+  ];
+  const files = await Promise.all(wanted.map(async (w) => {
+    const r = await fetch(`layers/${w.file}`, { cache: "force-cache" });
+    if (!r.ok) throw new Error(`layers/${w.file}: HTTP ${r.status}`);
     return r.arrayBuffer();
   }));
-  for (let k = 0; k < names.length; k++) {
-    progress(`Preparing map ${k + 1} / ${names.length}…`);
-    state.tex[keys[k]] = await layerTexture(gl, files[k], texCap);
+  for (let k = 0; k < wanted.length; k++) {
+    progress(`Preparing map ${k + 1} / ${wanted.length}: ${wanted[k].label}…`);
+    const t = performance.now();
+    state.tex[wanted[k].key] = await layerTexture(gl, files[k], texCap);
+    state.diag.layers.push([wanted[k].file, Math.round(performance.now() - t)]);
     files[k] = null;
   }
   progress("Loading season…");
@@ -761,7 +888,9 @@ async function boot() {
   const start = q === null
     ? state.seasons.length - 1
     : Math.max(0, Math.min(state.seasons.length - 1, Number(q) - 1950));
+  const seasonStart = performance.now();
   await showSeason(Number.isFinite(start) ? start : state.seasons.length - 1);
+  state.diag.seasonMs = Math.round(performance.now() - seasonStart);
 
   // Open on a mid-winter frame, not 1 October where there is no ice yet.
   const cur = state.seasons[state.curIndex];
@@ -771,7 +900,10 @@ async function boot() {
 
   updateReadout();
   resize();
+  clearTimeout(slow);
+  state.diag.readyMs = Math.round(performance.now() - state.diag.t0);
   $("loading").classList.add("done");
+  showDiag();
   requestAnimationFrame(tick);
 }
 
@@ -788,8 +920,14 @@ $("speed").addEventListener("change", (e) => { state.speed = Number(e.target.val
 $("season").addEventListener("input", (e) => {
   const i = Number(e.target.value);
   if (i === state.curIndex) return;
-  state.ready = false;
-  showSeason(i).then(() => { state.ready = true; });
+  // Keep the current season on screen while the next one loads; a dropped
+  // request should not blank a working map.
+  showSeason(i).catch((err) => {
+    console.error(err);
+    progress("Season failed to load. Move the slider to try again.");
+    $("loading").classList.remove("done");
+    setTimeout(() => $("loading").classList.add("done"), 3000);
+  });
 });
 
 window.addEventListener("keydown", (e) => {
@@ -851,7 +989,7 @@ const pointers = new Map();   // pointerId -> { x, y } in client px
 let pinch = null;             // { dist, mx, my } while two pointers are down
 
 function panByPx(dx, dy) {
-  if (!state.view) return;
+  if (!state.view || state.zoom <= 1.0001) return;
   const c = canvas.getBoundingClientRect();
   const v = state.view;
   state.center = {
@@ -872,9 +1010,18 @@ function pinchState() {
 
 canvas.addEventListener("pointerdown", (e) => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  canvas.setPointerCapture(e.pointerId);
+  // Capture only once the map is zoomed in, so a one-finger swipe at the fitted
+  // view stays a native page scroll and the notebook below is always reachable.
+  if (pointers.size >= 2 || state.zoom > 1.0001) {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* iOS may refuse */ }
+  }
   canvas.style.cursor = "grabbing";
-  if (pointers.size === 2) pinch = pinchState();
+  if (pointers.size === 2) {
+    for (const id of pointers.keys()) {
+      try { canvas.setPointerCapture(id); } catch (_) { /* optional */ }
+    }
+    pinch = pinchState();
+  }
 });
 
 canvas.addEventListener("pointermove", (e) => {
@@ -889,7 +1036,7 @@ canvas.addEventListener("pointermove", (e) => {
     panByPx(now.mx - pinch.mx, now.my - pinch.my);
     if (pinch.dist > 0 && now.dist > 0) zoomAt(now.dist / pinch.dist, now.mx, now.my);
     pinch = now;
-  } else if (pointers.size === 1) {
+  } else if (pointers.size === 1 && state.zoom > 1.0001) {
     panByPx(dx, dy);
   }
 });
@@ -924,3 +1071,18 @@ stageObserver.observe($("stage"));
 document.addEventListener("visibilitychange", () => { lastKey = ""; });
 
 boot().catch((err) => fail(err && err.message ? err.message : String(err)));
+
+/* Anything that throws before the first frame should explain itself on screen,
+   not just in a console the reader cannot open on a phone. After the map is up,
+   only log it: a failed prefetch must not take a working map down. */
+window.addEventListener("error", (e) => {
+  const msg = e.message || "unknown script error";
+  console.error(msg);
+  if (!state.ready) fail("Script error before the map loaded: " + msg);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  const r = e.reason;
+  const msg = r && r.message ? r.message : String(r);
+  console.error(msg);
+  if (!state.ready) fail("Load error before the map loaded: " + msg);
+});
