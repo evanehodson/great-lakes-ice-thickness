@@ -340,7 +340,8 @@ source and must be reported in validation.
 | Melt term | ✅ v2 canonical: arm A kept, `k = 1.6865`, `C1 = 34.38`, `m = 0.3318` |
 | Production P 1950–2025 | ✅ 76/76 `data/derived/pdd/pdd_YYYY.npz`, E2 verified |
 | Shoreline mask gate | ✅ HydroLAKES + ESI St Marys + DNR-wins; 33,015,374 px; `build_shoreline_mask.py` |
-| Per-pixel depth rasters | ✅ 3″ depth + mask, 24 GL / 14 inland tiles; `verify_rasters.py` PASS |
+| Per-pixel depth rasters | ⚠️ 3″ depth + mask, 24 GL / 14 inland tiles; `verify_rasters.py` PASS, but 717 km² near the Straits sits on the 1 m floor (`audit_gl_depth_gaps.py`) |
+| Depth-gap audit | ✅ `diagnostics/gl_depth_gaps.{csv,txt}` + `reports/figures/gl_depth_gap_straits.png` |
 | Per-season S/P web fields | ✅ 75 seasons 1950/51–2024/25, 89.3 MB; `build_web_fields.py` |
 | Web layers (6″ cov + depth) | ✅ `gl_cov/dep`, `inland_cov/dep`, 2.3 MB total; `build_web_layers.py` |
 | Viewer + local server | ✅ `web/` WebGL2 app, `serve_web.py`, shader validated vs Python |
@@ -390,6 +391,14 @@ source and must be reported in validation.
     Georgian Bay islands, labels — checked. Remaining: confirm `web/README.md`
     and the report sections stay current, and give the user the serving
     command.
+11. **Depth repair at the Straits** (gate, see open questions): on approval,
+    change `build_rasters.py` so a lake-code pixel falls back to any bathy
+    tile that has water there, rebuild the 3″ rasters, rebuild `web/layers`,
+    then re-run `verify_rasters.py` and `validate_shader.py`.
+12. **Deep-basin limitation**: document, in the notebook Results section, that
+    the model over-predicts ice over the deep basins. A physical fix (heat
+    storage or mixing) needs Great Lakes ice-cover observations and a new
+    term, not a refit of the current constants.
 
 ---
 
@@ -418,6 +427,15 @@ source and must be reported in validation.
   (32–38% at Marquette), which would bias `m` upward; Duluth is unbiased under H.
 
 **Map and product:**
+
+- **Repair the Straits depth gap now?** 541 km² of western Huron and 176 km² of
+  northern Michigan are drawn at 1 m because their depth is read only from the
+  lake's own bathy tile. The overlapping tile has valid depths (p50 20–21 m).
+  Fix is mechanical but rebuilds the rasters, web layers and shader check.
+- **What to do about the deep basins?** 55/75 seasons show 100% Lake Michigan
+  ice cover, which is not credible. Options: accept and caption it as a known
+  limitation; or add a heat-storage/mixing term, which needs Great Lakes
+  ice-cover data and a fresh fit. No parameter change is proposed.
 
 - Great Lakes shoreline polygons for clipping: Natural Earth 10 m, or derive from
   the NOAA bathymetry mask?
@@ -1137,6 +1155,10 @@ Newest last. Kept so the project can be resumed from this file alone.
   it. The page a phone loaded was therefore the pre-mobile build. Republished
   from `gh-pages` at the new commit; `?v=` query strings on `style.css` and
   `app.js` also defeat the ten-minute Pages cache.
+- **Deployment verified from the public URL.** A forced Pages build reached
+  `built`; `/app.js` is 41,376 bytes and contains `COARSE`/`diagText`,
+  `/favicon.svg`, `/layers/gl_dep_m.png` and `/layers/manifest.json` all return
+  200, and the live page with `?lite=1&diag=1` loads with no console errors.
 - **Phone textures are now built, not derived in the browser.** The old path
   decoded the 6″ rasters (35 MB and 70 MB of raw bytes) in JavaScript and then
   halved them. That decode is the memory spike that loses a handset's WebGL
@@ -1162,8 +1184,58 @@ Newest last. Kept so the project can be resumed from this file alone.
   documents the phone path, `?lite=1` and `?diag=1`.
 - Also fixed: the Method text and the root README said `S` accumulates from
   1 March. It resets on 1 October; `P` is the 1 March–31 July term.
-- **Not yet verified on a real handset.** The phone path was exercised on a
-  desktop with `?lite=1` (1.0 s to ready vs 2.2 s full; 0.4 s vs 1.5 s decode),
-  layout measured in 320×568, 390×844, 844×390 and 568×320 iframes, and the
-  in-browser PNG decoder checked byte-for-byte against PIL on both a phone and a
-  full layer. Next: open `?diag=1` on the phone and read the report.
+- **Confirmed on a real handset (iPhone).** `?diag=1` reports `mode: lite`,
+  `renderer: Apple GPU`, `ready: true`, and the map is visible behind the
+  report panel, so the 12″ layer set, the coarse-pointer detection and the
+  page itself all work on the device. Before that, the same path was exercised
+  on a desktop with `?lite=1` (1.0 s to ready vs 2.2 s full; 0.4 s vs 1.5 s
+  decode), layout measured in 320×568, 390×844, 844×390 and 568×320 iframes,
+  and the in-browser PNG decoder checked byte-for-byte against PIL on both a
+  phone and a full layer.
+
+**2026-11-30 - Lake Michigan: the deep basin freezes in the model**
+- The 75-season per-lake diagnostic finished (`lake_ice_area_michigan_all.csv`,
+  one row per season, peak frame). **55 of 75 seasons (73%) peak at 100% Lake
+  Michigan ice cover**; the median season peaks at 100%, the 10th percentile at
+  70.1%, and the lowest is 26.4% (2023/24). Area deeper than 100 m is 100%
+  frozen in those 55 seasons, and ice at the deepest cell (277 m) is 0–27 cm,
+  median 19.1 cm.
+- That is not credible. Central Lake Michigan does not freeze; the lake has
+  never been observed completely ice-covered. The training pool is sheltered
+  bays and inland lakes: median site depth 8.7 m, p99 67 m, maximum 109 m, and
+  no row above 200 m. All Great Lakes basins (229–406 m) are far outside the
+  fitted range.
+- Depth enters only as `C1·ln d`. Zero ice requires `S < C1·ln d` = 193.9
+  °C·day at 277 m, but a cold winter reaches S ≈ 320–500, so no value of the
+  fitted depth coefficient can keep the deep basin open. The model has no heat
+  storage or mixing term, and the data needed to fit one (observed Great Lakes
+  ice cover, not sheltered-bay thickness) are not in the project.
+- Reported, not changed: this needs a new term and new validation data, not a
+  refit of the existing three constants.
+
+**2026-11-30 - Straits of Mackinac: 717 km2 of Huron/Michigan water had a 1 m depth**
+- New audit `python/audit_gl_depth_gaps.py` (exits 0) reads the 3″ product
+  tiles and the three NOAA bathy GeoTIFFs, and writes
+  `diagnostics/gl_depth_gaps.csv`, `gl_depth_gap_tiles.csv`,
+  `gl_depth_gaps.txt` and `reports/figures/gl_depth_gap_straits.png`.
+- **Cause.** The product mask is the union of the three bathy water surfaces
+  intersected with the HydroLAKES polygons, but depth is read only from the
+  tile that owns the lake code. The Huron tile starts at **84.5004 W**, while
+  HydroLAKES puts Huron water as far west as **84.98 W**. The Michigan tile
+  covers that water (its east edge is 84.4996 W) with real depths, so the mask
+  has water where the Huron tile has none. Those pixels were encoded as the
+  1 m floor.
+- **Size.** Huron: **89,442 px = 541 km² (0.93% of Huron water)**, 89,399 of
+  them outside the Huron tile's bounds; the overlapping tile supplies depth in
+  every case (Michigan 81,611 px, Superior 7,831 px). Michigan: **28,580 px =
+  176 km² (0.31%)**, the northern tip of the polygon above 46.0 N, supplied by
+  the Superior tile. Superior: no gaps (its earlier 47,860 count was genuine
+  water below 1 m plus the 2-px land collar).
+- **What the missing depths should be.** Huron gap: p50 20.5 m, p90 41.1 m,
+  maximum 71.7 m. Michigan gap: p50 14.1 m, p90 23.2 m. That returns a depth
+  term `C1·ln d` of about **104** and **91 °C·day**, which is several cm of ice
+  at peak and the difference between ice and no ice near the threshold.
+- The fix is mechanical: where the owning tile has no water, take depth from
+  the overlapping tile (the union already proves one has water). It requires
+  rebuilding the 3″ rasters, the web layers and the shader check, so it is held
+  at the gate below rather than applied silently.
