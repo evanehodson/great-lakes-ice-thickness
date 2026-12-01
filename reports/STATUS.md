@@ -1269,3 +1269,8 @@ Newest last. Kept so the project can be resumed from this file alone.
   inland layer overwrite the Great Lakes layer and ignored `u_inlandFade`. The
   validator now mirrors the shader's exact layer order and thresholds, takes
   `--inland-fade`, and the capture procedure is committed as a snippet.
+- **Deployed and verified.** `gh-pages` was re-split from `main` and force
+  pushed; the live `/layers/gl_dep.png` (1,862,153 bytes) and
+  `/layers/gl_dep_m.png` are byte-identical to the local build, and the live
+  page with `?season=2024&diag=1` reports `ready: true`, season 2024-25,
+  frame 42 (2025-02-03), a 7513x4729 layer, and no error.
