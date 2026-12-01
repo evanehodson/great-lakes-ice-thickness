@@ -395,10 +395,10 @@ source and must be reported in validation.
     back to any overlapping bathy tile, the rasters and web layers were rebuilt,
     and `verify_rasters.py` and `validate_shader.py` pass. See the log entry.
 12. **Deep-basin limitation**: the model over-predicts ice over the deep basins
-    (55/75 seasons freeze all of Lake Michigan). The user chose to pursue a
-    heat-storage term rather than only caption it; that needs Great Lakes
-    ice-cover observations and a new fit, and stops at a gate before any model
-    change. Until then the map is unchanged and the caveat stands.
+    (55/75 seasons freeze all of Lake Michigan). The user chose a heat-storage
+    term; the plan, data and pre-registered protocol are in
+    `reports/heat-storage-plan.md`, and the work stops at that gate. Until it
+    passes, the map is unchanged and the caveat stands.
 
 ---
 
@@ -431,11 +431,13 @@ source and must be reported in validation.
 - **Straits depth repair — approved and applied 2026-11-30.** 117,659 px of
   western Huron and northern Michigan now take depth from the overlapping bathy
   tile; the audit reports 0 holes and the rebuilt layers and shader check pass.
-- **Deep basins — decision: pursue a heat-storage term.** 55/75 seasons show
-  100% Lake Michigan ice cover, which is not credible. The next step is to
-  identify Great Lakes ice-cover observations, define a candidate term, and
-  agree a fitting/validation protocol. That work stops at a gate before the
-  model or the map changes; no parameter change is proposed now.
+- **Deep basins — heat-storage gate.** The plan is `reports/heat-storage-plan.md`.
+  It proposes one new parameter, `C2`, in
+  `S_eff = S − C1·ln d − C2·max(0, d − 110)`, fitted only to observed Great
+  Lakes ice extent (GLERL, 1973–2025) on a pre-registered 1973–2000 /
+  2001–2025 season split, with `k`, `C1`, `m` and the inland split frozen and a
+  written ship/no-ship rule. Approve the data list and protocol before any fit
+  or download at scale.
 
 - Great Lakes shoreline polygons for clipping: Natural Earth 10 m, or derive from
   the NOAA bathymetry mask?
@@ -1274,3 +1276,34 @@ Newest last. Kept so the project can be resumed from this file alone.
   `/layers/gl_dep_m.png` are byte-identical to the local build, and the live
   page with `?season=2024&diag=1` reports `ready: true`, season 2024-25,
   frame 42 (2025-02-03), a 7513x4729 layer, and no error.
+
+**2026-11-30 - Heat-storage plan: one term beyond the fitted depth range**
+- New `reports/heat-storage-plan.md` proposes the smallest change that can
+  address the deep basins: `S_eff = S − C1·ln d − C2·max(0, d − 110)`, one new
+  parameter fitted **only** to observed Great Lakes ice extent. Because
+  `d0 = 110 m` is one metre past the deepest training lake (109 m), every
+  fitted lake keeps its prediction exactly; the term cannot degrade the inland
+  validation. `k`, `C1`, `m` and the inland split stay frozen.
+- New `python/glerl_ice_compare.py` (exits 0) caches NOAA/GLERL's daily
+  lake-wide ice cover tables and writes `diagnostics/glerl_ice_peak.csv`,
+  `glerl_ice_peak.txt` and `reports/figures/gl_ice_peak_observed_vs_model.png`.
+  The observed seasonal peaks, 1973–2026: **Superior median 66.1% (max 100.0,
+  one season), Michigan median 32.9% (max 93.1, never fully covered), Huron
+  median 64.9% (max 98.2)**.
+- On the 53 seasons where the existing Michigan diagnostic and the charts
+  overlap, the model averages **90.4%** peak ice cover against an observed
+  **38.9%**: bias **+51.5 pp**, MAE 51.5 pp, RMSE 55.4 pp, r 0.47. The model
+  is not merely wrong at the centre; it is wrong about the lake.
+- Data for the fit: GLERL daily tables (done), GLERL/NSIDC 1.8 km grids
+  (G10029) for spatial validation, and the GLERL 1966–79 ice-thickness database
+  (G00803) to check nearshore thickness. ERA5-Land/FLake lake variables are
+  explicitly **not** usable as truth: the published evaluation finds they too
+  freeze the Great Lakes completely and overestimate thickness by omitting
+  snow on ice.
+- Protocol: split by ice year, calibration 1973–2000, validation 2001–2025,
+  never re-drawn; `C2` scan on calibration only; leave-one-lake-out across the
+  three lakes; ship only if validation peak MAE improves at least 30% with no
+  lake's bias worse by 5 pp and the inland metrics unchanged; otherwise record
+  the failure and caption the limitation.
+- **Gate:** approve the data list and protocol before any fit, gridded
+  download or model change.
