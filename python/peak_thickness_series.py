@@ -29,6 +29,8 @@ cross-check, clearly separated.
 
 Outputs:
   data/derived/diagnostics/peak_thickness_series.csv
+  data/derived/diagnostics/video_peak_frames.csv
+  data/derived/diagnostics/video_pulse_frames.csv
   data/derived/diagnostics/peak_thickness_trend.txt
   reports/figures/peak_thickness_trend.png
 
@@ -64,6 +66,7 @@ LAKES = ("Superior", "Michigan", "Huron")
 PRIMARY = "Michigan"
 LOW_Q = 0.25
 HALF = 38                      # 1950-1987 inclusive, then 1988-2024
+ONSET = 0.10                   # mean lake fraction that counts as "ice present"
 
 
 # --------------------------------------------------------------------------
@@ -93,9 +96,19 @@ def build_series() -> tuple[list[dict], dict]:
             j = int(np.argmax(frac))
             per[lake] = dict(frame=j, date=str(frames[j]), ice_pct=100.0 * float(frac[j]),
                              mean_cm=float(mean_cm[j]), frac=frac)
-        total = sum(per[l]["frac"] for l in LAKES)
-        video[year] = dict(frame=int(np.argmax(total)),
-                           date=str(frames[int(np.argmax(total))]))
+        tot = sum(per[l]["frac"] for l in LAKES) / float(len(LAKES))
+        peak_j = int(np.argmax(tot))
+        present = np.flatnonzero(tot >= ONSET)
+        if present.size:
+            bare_j = max(0, int(present[0]) - 1)
+            on_j, melt_j = int(present[0]), int(present[-1])
+        else:
+            bare_j = on_j = melt_j = peak_j
+        video[year] = dict(
+            frame=peak_j, date=str(frames[peak_j]),
+            pulse=[(nm, j, str(frames[j])) for nm, j in
+                   (("bare", bare_j), ("first ice", on_j),
+                    ("peak", peak_j), ("melt", melt_j))])
         for lake in LAKES:
             p = per[lake]
             rows.append(dict(
@@ -220,6 +233,12 @@ def main() -> int:
         wr.writerow(["season", "frame", "date"])
         for year, v in video.items():
             wr.writerow([f"{year}-{str(year + 1)[-2:]}", v["frame"], v["date"]])
+    with (DIAG / "video_pulse_frames.csv").open("w", encoding="utf-8", newline="") as f:
+        wr = csv.writer(f)
+        wr.writerow(["season", "step", "frame", "date"])
+        for year, v in video.items():
+            for step, j, date in v["pulse"]:
+                wr.writerow([f"{year}-{str(year + 1)[-2:]}", step, j, date])
 
     results = {}
     for lake in LAKES:

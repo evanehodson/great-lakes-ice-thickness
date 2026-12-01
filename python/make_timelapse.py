@@ -1,23 +1,32 @@
-"""Render the 75-season animation to a five-second video for social media.
+"""Render the season animation to video for social media.
 
-One frame per winter, at that winter's fullest moment (the frame where the
-combined ice-covered area of the three lakes is largest, written by
-`peak_thickness_series.py` to `diagnostics/video_peak_frames.csv`).  At 15 fps
-75 frames are exactly 5.0 s; the encoder repeats them to 30 fps so every player
-shows it smoothly.  Frames come from the real page: the same shader, the same
-textures and the same view the reader sees, driven through Playwright.
+Two cuts, from the same 3-day-step fields, each with its own job:
 
-The stage is fixed to the viewport, the notebook and the controls are hidden,
-and a small caption is drawn in the page so it lands at the same device pixel
-ratio as the map.
+`peak` (5.0 s) gives one frame per winter, at that winter's fullest moment:
+75 frames at 15 fps, repeated to 30 fps.  The caption says `peak` on every
+frame, because a peak-only cut would otherwise read as permanent ice.
 
-Output (default): reports/media/ice_timelapse_1950_2025_5s.mp4
-  H.264, yuv420p, 1920x1080, 30 fps, faststart, about 5 s.
+`pulse` (30.0 s) gives every winter four frames - bare, first ice, peak, melt -
+so ice appears and disappears 75 times.  300 frames at 10 fps, repeated to
+30 fps.  The 10 fps cadence is deliberate: one bright frame per winter at
+75 winters in 30 s is 2.5 flashes per second, inside the <=3 flashes/s limit
+of WCAG 2.3.1.  A 5 s pulse would be 15 flashes per second - a photosensitive
+seizure risk - so the seasonal story stays on the long cut.
+
+Frames come from the real page: the same shader, textures and view the reader
+sees, driven through Playwright.  The stage is fixed to the viewport, the
+notebook and the controls are hidden, and a caption is drawn in the page so it
+lands at the same device pixel ratio as the map.
+
+Outputs:
+  reports/media/ice_timelapse_1950_2025_5s.mp4            peak, 5.00 s
+  reports/media/ice_timelapse_1950_2025_30s_seasonal.mp4  pulse, 30.00 s
+  H.264, yuv420p, 1920x1080, 30 fps container, faststart.
 
 Run:
   $env:PYTHONIOENCODING="utf-8"
-  python python/make_timelapse.py --limit 3      # look at three frames first
-  python python/make_timelapse.py
+  python python/make_timelapse.py --limit 8      # look at two winters first
+  python python/make_timelapse.py --mode peak
   python python/make_timelapse.py --width 1080 --height 1350   # portrait cut
 """
 
@@ -48,8 +57,9 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def peak_frames() -> list[dict]:
-    path = DIAG / "video_peak_frames.csv"
+def peak_frames(mode: str = "pulse") -> list[dict]:
+    name = "video_pulse_frames.csv" if mode == "pulse" else "video_peak_frames.csv"
+    path = DIAG / name
     if not path.exists():
         raise SystemExit("run python/peak_thickness_series.py first: "
                          f"{path.relative_to(ROOT)} is missing")
@@ -91,6 +101,10 @@ SETUP_JS = """
     "color:rgba(234,244,255,.62);text-shadow:0 2px 8px rgba(0,0,0,.8);" +
     "pointer-events:none;";
   note.textContent = "Model guidance, not a measurement";
+  if (args.note2) {
+    note.innerHTML = `${args.note2}<br>Model guidance, not a measurement`;
+    note.style.textAlign = "right";
+  }
   document.body.appendChild(note);
 
   resize();
@@ -121,20 +135,39 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
-    ap.add_argument("--fps", type=int, default=15, help="frames per second for the 75 stills")
-    ap.add_argument("--out", type=pathlib.Path,
-                    default=MEDIA / "ice_timelapse_1950_2025_5s.mp4")
+    ap.add_argument("--mode", choices=("peak", "pulse"), default="pulse",
+                    help="peak: one frame per winter (5 s); pulse: bare/first ice/peak/melt (30 s)")
+    ap.add_argument("--fps", type=int, default=0,
+                    help="cadence of the stills (default 15 for peak, 10 for pulse)")
+    ap.add_argument("--rate", type=int, default=30, help="container frame rate")
+    ap.add_argument("--out", type=pathlib.Path, default=None,
+                    help="output file (default reports/media/ice_timelapse_1950_2025_5s.mp4 or _30s_seasonal.mp4)")
     ap.add_argument("--frames-dir", type=pathlib.Path,
                     default=ROOT / "data" / "derived" / "timelapse_frames")
     ap.add_argument("--limit", type=int, default=0, help="render only the first N frames")
     ap.add_argument("--keep-frames", action="store_true")
     args = ap.parse_args(argv)
 
-    frames = peak_frames()
+    if args.fps <= 0:
+        args.fps = 10 if args.mode == "pulse" else 15
+    if args.out is None:
+        args.out = MEDIA / ("ice_timelapse_1950_2025_30s_seasonal.mp4"
+                            if args.mode == "pulse"
+                            else "ice_timelapse_1950_2025_5s.mp4")
+
+    frames = peak_frames(args.mode)
     if args.limit:
         frames = frames[: args.limit]
     if not frames:
         raise SystemExit("no frames to render")
+    seconds = len(frames) / args.fps
+    flashes = len(frames) / 4 / seconds if args.mode == "pulse" else 1 / seconds
+    if flashes > 3.0:
+        raise SystemExit(
+            f"{flashes:.1f} flashes/s exceeds the 3/s limit (WCAG 2.3.1); "
+            "slow the cadence with --fps")
+    print(f"{len(frames)} frames at {args.fps} fps = {seconds:.2f} s, "
+          f"{flashes:.2f} flashes/s")
 
     args.frames_dir.mkdir(parents=True, exist_ok=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -161,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
                 "bottom": round(args.height * 0.055),
                 "shadow": max(2, round(args.height * 0.003)),
                 "noteSize": max(12, round(args.height * 0.019)),
+                "note2": ("One frame per winter, at that winter's peak"
+                          if args.mode == "peak" else ""),
             })
             print(f"stage {setup['w']}x{setup['h']}, {setup['seasons']} seasons")
 
@@ -170,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
                 i = int(row["season"].split("-")[0]) - 1950
                 d0 = dt.date.fromisoformat(row["date"])
                 when = f"{d0.day} {d0.strftime('%b %Y')}"
+                step = row.get("step") or ("peak" if args.mode == "peak" else "")
+                if step:
+                    when = f"{when} \u00b7 {step}"
                 label = row["season"].replace("-", "\u2013")
                 got = page.evaluate(FRAME_JS, {
                     "i": i, "frame": int(row["frame"]), "season": label,
@@ -194,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
            "-i", str(args.frames_dir / "frame_%04d.png"),
            "-vf", "format=yuv420p",
            "-c:v", "libx264", "-preset", "slow", "-crf", "18",
-           "-r", "30", "-movflags", "+faststart",
+           "-r", str(args.rate), "-movflags", "+faststart",
            str(args.out)]
     print(" ".join(cmd))
     run = subprocess.run(cmd, capture_output=True, text=True)

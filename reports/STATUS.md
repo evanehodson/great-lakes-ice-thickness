@@ -273,7 +273,7 @@ Run with `$env:PYTHONIOENCODING="utf-8"` in PowerShell.
 | `pull_pdd.py` | Resumable sequential hourly pull, 1966-1970 then 1971-2025 then 1950-1965; retries, status, no silent P=0 | `raw/era5/pdd_YYYY_hourly.zip`, `diagnostics/pdd_pull_*` |
 | `apply_pdd_rule.py` | Build H, P4, M4 for 1966-1970 and apply the pre-written GHCN rule | `pdd_definition_rule_*.csv`, `diagnostics/pdd_rule_1966_1970.txt` |
 | `peak_thickness_series.py` | Pre-registered basin-mean peak thickness per season/lake; Mann-Kendall, Theil-Sen, Fisher, logit; video peak frames | `diagnostics/peak_thickness_series.csv`, `video_peak_frames.csv`, `peak_thickness_trend.txt`, `reports/figures/peak_thickness_trend.png` |
-| `make_timelapse.py` | 75 season peaks captured from the real page via Playwright, encoded to a 5 s MP4 | `reports/media/ice_timelapse_1950_2025_5s.mp4` |
+| `make_timelapse.py` | Two cuts from the real page via Playwright: 5 s peak, 30 s seasonal (flash-rate guarded) | `reports/media/ice_timelapse_1950_2025_{5s,30s_seasonal}.mp4` |
 
 `fetch_era5.py` is resumable: existing `cfdd_YYYY.npz` are skipped and
 `carry_YYYY.npy` makes an interrupted run safe to restart.
@@ -348,7 +348,8 @@ source and must be reported in validation.
 | Web layers (6″ cov + depth) | ✅ `gl_cov/dep`, `inland_cov/dep`, 2.3 MB total; `build_web_layers.py` |
 | Viewer + local server | ✅ `web/` WebGL2 app, `serve_web.py`, shader validated vs Python |
 | Peak-thickness trend tests | ✅ `peak_thickness_series.py` — pre-registered; MK significant on all three lakes |
-| 5 s time-lapse video | ✅ `reports/media/ice_timelapse_1950_2025_5s.mp4`, 1920×1080, 5.00 s, 0.44 MB |
+| 5 s time-lapse video | ✅ `reports/media/ice_timelapse_1950_2025_5s.mp4`, 1920×1080, 5.00 s, 0.43 MB |
+| 30 s seasonal video | ✅ `reports/media/ice_timelapse_1950_2025_30s_seasonal.mp4`, 1920×1080, 30.00 s, 4.6 MB |
 
 ---
 
@@ -402,10 +403,10 @@ source and must be reported in validation.
     fitted as pre-registered and rejected (25.8% improvement against a 30%
     threshold; the shelf limits it further). The model is unchanged and the
     caveat is on the page. See §8 of `reports/heat-storage-plan.md`.
-13. **Trend statistic and 5 s video** — DONE 2026-11-30: pre-registered
+13. **Trend statistic and time lapses** — DONE 2026-11-30: pre-registered
     basin-mean peak thickness series, Mann-Kendall / Theil-Sen / Fisher /
-    logistic tests on three lakes, and the 1950–2025 time lapse encoded at
-    1920×1080 for 5.00 s. See the log entry.
+    logistic tests on three lakes, plus a 5 s peak cut and a 30 s seasonal cut
+    at 1920×1080. See the log entries.
 
 ---
 
@@ -1402,3 +1403,30 @@ Newest last. Kept so the project can be resumed from this file alone.
   0.3 pp max** across 53 seasons per lake — so the fallback previously used was
   sound rather than merely convenient.
 - The figure was regenerated; the page, model and layers are untouched.
+
+**2026-11-30 - The 5 s cut read as permanent ice; two cuts now, one of them seasonal**
+- The peak-only cut had a framing bug, not a data bug: because every frame is a
+  winter maximum, the map never empties, so it looks like ice all year. The
+  caption said "peak" but nobody reads a 67 ms caption.
+- `peak_thickness_series.py` now also writes `video_pulse_frames.csv`: four
+  frames per winter - **bare** (the frame before the lake mean first reaches
+  10% ice), **first ice**, **peak**, **melt** (the last frame at or above 10%).
+  300 rows, 1950-51 to 2024-25.
+- **A seasonal cut cannot be 5 s.** 75 winters in 5 s is 15 winters/s, so an
+  ice-free beat occurs 15 times a second: high-contrast full-frame flashing at
+  15 Hz, roughly five times the <= 3 flashes/s limit in WCAG 2.3.1 and a
+  photosensitive-seizure risk. `make_timelapse.py` therefore refuses to encode
+  a cadence faster than 3 flashes/s. The first attempt at 60 fps was discarded.
+- Two deliverables, same fields, same page:
+  - `ice_timelapse_1950_2025_5s.mp4` - one frame per winter at its peak,
+    75 frames at 15 fps, 30 fps container, 5.00 s, 0.43 MB. The footer now reads
+    "One frame per winter, at that winter's peak" and every caption ends "peak",
+    so the compression is stated rather than implied.
+  - `ice_timelapse_1950_2025_30s_seasonal.mp4` - the four-step cycle, 300 frames
+    at 10 fps, 30 fps container, 30.00 s, 4.6 MB, 2.5 flashes/s. Ice appears,
+    peaks and melts 75 times, so the seasonal cycle is visible and the
+    flashing limit is met.
+- Verified from the encoded files, not the frames: 5.000 s / 150 frames and
+  30.000 s / 900 frames, both 1920x1080 30 fps H.264 yuv420p.
+- `python/make_timelapse.py --mode peak|pulse`, `--fps` for the still cadence and
+  `--rate` for the container; `--limit 8` renders two winters for inspection.
