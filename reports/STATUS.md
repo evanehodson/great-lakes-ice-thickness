@@ -1,6 +1,6 @@
 # STATUS — lake ice thickness map
 
-**Last updated:** 2026-11-30 (Straits depth repair, layers rebuilt, shader revalidated)
+**Last updated:** 2026-11-30 (heat-storage term tested and rejected; limitation on the page)
 **Read this first.** Single source of truth for project state.
 `reports/data-audit.md` holds the detailed source inventory.
 `reports/artifacts.md` holds the cross-source artifact audit and the
@@ -394,11 +394,10 @@ source and must be reported in validation.
 11. **Depth repair at the Straits** — DONE 2026-11-30: `build_rasters.py` falls
     back to any overlapping bathy tile, the rasters and web layers were rebuilt,
     and `verify_rasters.py` and `validate_shader.py` pass. See the log entry.
-12. **Deep-basin limitation**: the model over-predicts ice over the deep basins
-    (55/75 seasons freeze all of Lake Michigan). The user chose a heat-storage
-    term; the plan, data and pre-registered protocol are in
-    `reports/heat-storage-plan.md`, and the work stops at that gate. Until it
-    passes, the map is unchanged and the caveat stands.
+12. **Deep-basin limitation** — DONE 2026-11-30: the heat-storage term was
+    fitted as pre-registered and rejected (25.8% improvement against a 30%
+    threshold; the shelf limits it further). The model is unchanged and the
+    caveat is on the page. See §8 of `reports/heat-storage-plan.md`.
 
 ---
 
@@ -431,13 +430,12 @@ source and must be reported in validation.
 - **Straits depth repair — approved and applied 2026-11-30.** 117,659 px of
   western Huron and northern Michigan now take depth from the overlapping bathy
   tile; the audit reports 0 holes and the rebuilt layers and shader check pass.
-- **Deep basins — heat-storage gate.** The plan is `reports/heat-storage-plan.md`.
-  It proposes one new parameter, `C2`, in
-  `S_eff = S − C1·ln d − C2·max(0, d − 110)`, fitted only to observed Great
-  Lakes ice extent (GLERL, 1973–2025) on a pre-registered 1973–2000 /
-  2001–2025 season split, with `k`, `C1`, `m` and the inland split frozen and a
-  written ship/no-ship rule. Approve the data list and protocol before any fit
-  or download at scale.
+- **Deep basins — heat-storage term tested and rejected 2026-11-30.** The
+  pre-registered fit in `reports/heat-storage-plan.md` cut the validation peak
+  error by 25.8% (rule: 30%), hit the edge of its `C2` range, and left the
+  shelf over-prediction untouched; the model, fields and layers are unchanged
+  and the limitation is stated on the page. The full outcome is in §8 of the
+  plan.
 
 - Great Lakes shoreline polygons for clipping: Natural Earth 10 m, or derive from
   the NOAA bathymetry mask?
@@ -1307,3 +1305,28 @@ Newest last. Kept so the project can be resumed from this file alone.
   the failure and caption the limitation.
 - **Gate:** approve the data list and protocol before any fit, gridded
   download or model change.
+
+**2026-11-30 - Heat storage fitted as pre-registered; fails its own ship rule**
+- The gate was approved as written. `python/fetch_glerl_ice.py` caches the
+  three daily tables and the six 1.8 km grid archives (175.5 MB, verified,
+  `data/raw/glerl/`); `python/fit_heat_storage.py` runs §4 unchanged in 21 s
+  and writes `diagnostics/heat_storage_{fit.txt,scan.csv,seasons.csv}` and
+  `reports/figures/heat_storage_fit.png`.
+- `C2` scanned 0-5 in steps of 0.25 on ice years 1973-2000. Validation
+  (2001-2025) equal-weight peak MAE **47.0 -> 34.8 pp, a 25.8% improvement
+  against the 30% required: do not ship.** The scan is monotone to the edge of
+  the range (37.6 -> 30.8 pp on calibration), so the best `C2` is not
+  identified inside 0-5; leave-one-lake-out selected 5.00 for all three lakes.
+- The term does fix the original complaint at its core: the deepest cell
+  freezes in **5 of 75** validation cell-seasons (was 68 of 75). The >100 m
+  band is still iced in 74/75 seasons because 100-150 m is barely penalised.
+- Why the rule fails: the penalty only reaches water deeper than 110 m, so the
+  shelf sets a floor. Keeping all deep water ice-free would still leave
+  validation MAE 28.0 pp (Superior), 29.8 (Michigan), 28.6 (Huron): mean 28.8
+  against the 32.9 needed, with biases -18.9 / +27.7 / +25.5 pp. **One `C2`
+  cannot satisfy all three lakes.**
+- Inland held-out predictions are bit-identical (0 of 1,110 rows changed); the
+  validation lakes are at most 25.3 m deep and `d0 = 110 m` is past the deepest
+  training lake (109 m).
+- Model, web fields and layers unchanged. The page's Results section now states
+  the limitation with these numbers, and §8 of the plan records the outcome.

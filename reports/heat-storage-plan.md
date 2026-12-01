@@ -211,3 +211,57 @@ The new data are a *separate* record with their own split.
 Approve (a) the data set list in §2, (b) the calibration/validation split and
 the pre-registered `d0 = 110 m`, and (c) the ship/no-ship thresholds in §4.7.
 Nothing is downloaded at scale, fitted, or deployed before that.
+
+**Approved 2026-11-30 as written.** The fit then ran exactly as pre-registered;
+the outcome is §8.
+
+---
+
+## 8. Outcome: do not ship
+
+`python/fetch_glerl_ice.py` and `python/fit_heat_storage.py` (both exit 0) ran
+the protocol in §4 without changes: `k`, `C1`, `m` and the inland split frozen,
+`C2` scanned over 0–5 in steps of 0.25 on ice years 1973–2000, one validation
+pass on 2001–2025. Full tables: `diagnostics/heat_storage_fit.txt`,
+`heat_storage_scan.csv`, `heat_storage_seasons.csv`; figure
+`reports/figures/heat_storage_fit.png`.
+
+| pre-registered rule | threshold | result |
+|---|---|---|
+| validation peak MAE improvement, equal-weight three-lake mean | ≥ 30% | **25.8%** (47.0 → 34.8 pp) — **fails** |
+| no lake's validation \|bias\| worse | ≤ 5 pp | −3.4 pp — passes |
+| deep centre no longer frozen in every season | — | deepest cell 68/75 → **5/75** seasons (passes); > 100 m band 74/75 → 74/75 (fails) |
+| inland held-out metrics unchanged | identical | identical to the last digit (0 of 1,110 rows changed) |
+
+**Why the rule fails is structural, not a tuning problem.** `C2` can only remove
+ice from water deeper than 110 m, so the shelf sets a floor. Keeping all water
+below 110 m ice-free would still leave a validation peak MAE of 28.0 pp on
+Superior, 29.8 on Michigan and 28.6 on Huron: mean 28.8 pp against the 32.9 pp
+the 30% rule requires. It is barely reachable, and only with biases of −18.9 pp
+on Superior but +27.7 on Michigan and +25.5 on Huron, i.e. **one `C2` cannot
+satisfy all three lakes**. The calibration scan is monotone all the way to the
+edge of the pre-registered range (37.6 → 30.8 pp), so the best `C2` is not
+identified inside 0–5 either. Leave-one-lake-out chose 5.00 for all three
+held-out lakes for the same reason and therefore does not discriminate.
+
+What the term does do, and why it is still worth recording: at `C2 = 5` the
+deepest cell stops freezing in 70 of 75 validation cell-seasons (68/75 → 5/75),
+which is the specific complaint that started this. The remaining over-prediction
+is on the shelf, where the model freezes every pixel with `h > 0` while the
+charts report partial concentration — thinner, broken, wind-driven cover that a
+single-pixel thickness model represents as full cover. That is a different
+defect from the one this plan was built to test.
+
+Caveat on the target: GLERL's lake-wide percentage is concentration-weighted
+area, while the model's "ice area" is the fraction of pixels with `h > 0`. The
+two are not identical measures; the model's number is an upper bound on the
+concentration-equivalent one, so part of the residual gap is definitional. It
+does not change the verdict, because the ship rule was pre-registered on the
+area metric.
+
+**Decision: the model is unchanged.** The map still ships the three-constant
+v2 model, and the deep-basin over-prediction is stated as a known limitation in
+the page's Results section (added 2026-11-30). If the question is reopened, the
+next candidate is not another deep-water penalty but a concentration/lead term
+on the shelf, which would need the 1.8 km grids (now cached under
+`data/raw/glerl/`) and a fresh, separately gated protocol.
