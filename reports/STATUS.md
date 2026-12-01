@@ -1328,5 +1328,12 @@ Newest last. Kept so the project can be resumed from this file alone.
 - Inland held-out predictions are bit-identical (0 of 1,110 rows changed); the
   validation lakes are at most 25.3 m deep and `d0 = 110 m` is past the deepest
   training lake (109 m).
+- The whole 53-season record, all three lakes: model vs observed peak is
+  **Superior 99.9% vs 59.6% (+40.3 pp), Michigan 90.4% vs 38.9% (+51.5 pp),
+  Huron 97.4% vs 63.1% (+34.3 pp)**. `glerl_ice_compare.py` now falls back to
+  the fit's 0.04 degree peaks where a 3 arc-second diagnostic is absent; the
+  two agree to 0.0 pp mean (0.3 pp max) over 53 Michigan seasons. The
+  full-resolution Superior/Huron runs started earlier were stopped as
+  redundant.
 - Model, web fields and layers unchanged. The page's Results section now states
   the limitation with these numbers, and §8 of the plan records the outcome.

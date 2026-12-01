@@ -86,11 +86,23 @@ def season_label(ice_year: int) -> str:
     return f"{ice_year - 1}-{str(ice_year)[-2:]}"
 
 
-def load_model(path: pathlib.Path) -> dict[str, dict]:
-    if not path.exists():
-        return {}
-    with path.open(encoding="utf-8", newline="") as f:
-        return {r["season"]: r for r in csv.DictReader(f)}
+def load_model(lake: str) -> tuple[dict[str, dict], str]:
+    """Modelled peaks by season label, from the best available source."""
+    full = DIAG / f"lake_ice_area_{lake.lower()}_all.csv"
+    if full.exists():
+        with full.open(encoding="utf-8", newline="") as f:
+            return {r["season"]: r for r in csv.DictReader(f)}, "3 arc-second diagnostic"
+    fit = DIAG / "heat_storage_seasons.csv"
+    if fit.exists():
+        out = {}
+        with fit.open(encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                if r["lake"] == lake:
+                    out[r["season"]] = dict(ice_pct=r["model_peak0_pct"],
+                                            date=r["model_peak0_date"])
+        if out:
+            return out, "0.04 deg grid (fit_heat_storage.py)"
+    return {}, "none"
 
 
 def main() -> int:
@@ -101,7 +113,7 @@ def main() -> int:
     summary: list[str] = []
     for lake, stem in LAKES.items():
         daily = parse_daily(fetch(stem))
-        model = load_model(DIAG / f"lake_ice_area_{lake.lower()}_all.csv")
+        model, source = load_model(lake)
 
         obs_peaks = {}
         for ice_year, obs in daily.items():
@@ -137,7 +149,7 @@ def main() -> int:
                 p = np.array([b[1] for b in both])
                 d = p - o
                 summary.append(
-                    f"  matched {len(both)} seasons: model {p.mean():.1f}% vs observed "
+                    f"  matched {len(both)} seasons [{source}]: model {p.mean():.1f}% vs observed "
                     f"{o.mean():.1f}%, bias {d.mean():+.1f} pp, MAE {np.abs(d).mean():.1f} pp, "
                     f"RMSE {np.sqrt((d ** 2).mean()):.1f} pp, r {np.corrcoef(o, p)[0, 1]:+.2f}")
 
