@@ -5,6 +5,10 @@ Great Lakes
   HydroLAKES lake body intersected with bathy water, St Marys River removed
   (NOAA ESI HYDROP, CC0-1.0), DNR inland polygon wins on overlap. Depth is
   -elevation at the same pixel, encoded v = clip(round(ln(max(d,1))*40),0,255).
+  The three tiles overlap, and a lake can extend past the edge of its own tile
+  (the Huron tile starts at 84.5004 W but HydroLAKES Huron reaches 84.98 W).
+  Any lake pixel whose own tile has no water takes the depth of a tile that
+  does, so the union mask never leaves a 1 m hole at the Straits.
 
 Michigan inland
   Grid is the DNR bounding box + 1 cell, same 3 arc-second lattice. Mask is the
@@ -254,14 +258,42 @@ def build_gl():
         f"mask now {int((mask > 0).sum()):,} px")
 
     depth_code = np.zeros((h, w), dtype=np.uint8)
+    covered = np.zeros((h, w), dtype=bool)
     for name, code in GL_CODE.items():
         b = bathy[name.lower()]
-        sel = (mask[b["r0"]:b["r0"] + b["water"].shape[0],
-                    b["c0"]:b["c0"] + b["water"].shape[1]] == code)
+        sl = (slice(b["r0"], b["r0"] + b["water"].shape[0]),
+              slice(b["c0"], b["c0"] + b["water"].shape[1]))
+        sel = mask[sl] == code
         enc = encode_depth(np.where(b["water"], b["depth"], 0.0))
-        sub = depth_code[b["r0"]:b["r0"] + b["water"].shape[0],
-                         b["c0"]:b["c0"] + b["water"].shape[1]]
+        sub = depth_code[sl]
         sub[sel] = enc[sel]
+        cov = covered[sl]
+        cov[sel] = b["water"][sel]
+
+    # The mask is the union of the three water surfaces, but a lake's depth is
+    # read from its own tile.  Where the tiles overlap, the union can mark water
+    # that the owning tile does not cover: the Huron tile starts at 84.5004 W
+    # while HydroLAKES puts Huron water out to 84.98 W, and the Michigan tile
+    # (east edge 84.4996 W) holds real depths there.  Those pixels used to fall
+    # to the 1 m floor; take the depth from whichever tile actually has water.
+    gap = (mask > 0) & ~covered
+    gap_px = int(gap.sum())
+    for name, code in GL_CODE.items():
+        if not gap.any():
+            break
+        b = bathy[name.lower()]
+        sl = (slice(b["r0"], b["r0"] + b["water"].shape[0]),
+              slice(b["c0"], b["c0"] + b["water"].shape[1]))
+        sel = gap[sl] & b["water"]
+        if sel.any():
+            sub = depth_code[sl]
+            sub[sel] = encode_depth(b["depth"])[sel]
+            gap[sl][sel] = False
+    unfilled = int(gap.sum())
+    if unfilled:
+        say(f"WARNING: {unfilled:,} water px still have no depth in any tile")
+    else:
+        say(f"Depth fallback from overlapping tiles: {gap_px:,} px")
 
     mask, depth_code, added = collar(mask, depth_code, FLAG8)
     say(f"Great Lakes: {h} x {w} = {h * w / 1e6:.1f} M cells, "

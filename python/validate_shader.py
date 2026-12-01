@@ -11,6 +11,16 @@ geographic coordinate of one fragment centre and the RGB the GPU wrote there.
 
     python python/validate_shader.py --samples shader_samples.json
 
+Capture with `python/capture_shader_samples.js` pasted into the console of the
+page served by `serve_web.py`.  That snippet zooms to half a texel per screen
+pixel, which forces mip 0: at the statewide view one pixel covers ~13 texels, so
+the GPU samples mip 3-4 and a mip-0 reference cannot match near a coast.  It also
+reports the page's `u_inlandFade`, which must be passed as `--inland-fade`.
+
+The reference mirrors the shader's layer order (Great Lakes first, inland only
+where the Great Lakes layer has no coverage, inland coverage scaled by the fade)
+and its 0.004 coverage threshold.
+
 Two classes of sample are reported separately:
 
   flat   full coverage and a single depth code across the sample's 3x3 texel
@@ -126,6 +136,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--samples", required=True)
     ap.add_argument("--season", type=int, default=17)
+    ap.add_argument("--inland-fade", type=float, default=1.0,
+                    help="the page's u_inlandFade at the captured zoom "
+                         "(0 below zoom 1.8, 1 above 3.2)")
     args = ap.parse_args()
 
     payload = json.loads(pathlib.Path(args.samples).read_text(encoding="utf-8-sig"))
@@ -148,28 +161,35 @@ def main() -> None:
     for s in payload["samples"]:
         lon, lat = float(s["lon"]), float(s["lat"])
         r, g, b = s["rgb"]
-        cov = code = 0.0
-        flat = False
-        for name in ("gl", "inland"):
+
+        def layer(name):
+            """One shader layer(): coverage, code and the 3x3 flatness window."""
             L = layers[name]
             meta = L["meta"]
             u = (lon - meta["left"]) / (meta["width"] * meta["step"])
             v = (meta["top"] - lat) / (meta["height"] * meta["step"])
-            if not (0.0 <= u < 1.0 and 0.0 <= v < 1.0):
-                continue
-            c = bilinear(L["cov"], u, v) / 255.0
-            d = bilinear(L["dep"], u, v) / 255.0
-            if c > 0.002:
-                # shader: code = dep.r * 255 / cov.r, with both in 0..1
-                cov, code = c, d * 255.0 / c
-            if cov >= 0.004:
+            inside = 0.0 <= u < 1.0 and 0.0 <= v < 1.0
+            c = bilinear(L["cov"], u, v) / 255.0 if inside else 0.0
+            d = bilinear(L["dep"], u, v) / 255.0 if inside else 0.0
+            k = d * 255.0 / c if (inside and c > 0.002) else 0.0
+            flat = False
+            if inside and c >= 0.004:
                 H, W = L["cov"].shape
                 x0 = min(max(int(round(u * W - 0.5)) - 1, 0), W - 3)
                 y0 = min(max(int(round(v * H - 0.5)) - 1, 0), H - 3)
                 cw = L["cov"][y0:y0 + 3, x0:x0 + 3]
                 dw = L["dep"][y0:y0 + 3, x0:x0 + 3]
                 flat = bool((cw == 255).all() and (dw.max() - dw.min()) <= 1)
-                break
+            return c, k, flat
+
+        # Mirror main() exactly: the inland layer is used only where the Great
+        # Lakes layer has no coverage, and its coverage then carries the fade.
+        cov, code, flat = layer("gl")
+        if cov < 0.004:
+            cov, code, flat = layer("inland")
+            cov *= args.inland_fade
+        else:
+            cov *= 1.0
 
         if cov < 0.004:
             exp = tuple(int(round(255.0 * c)) for c in LAND)

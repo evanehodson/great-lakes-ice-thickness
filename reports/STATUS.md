@@ -1,6 +1,6 @@
 # STATUS — lake ice thickness map
 
-**Last updated:** 2026-11-30 (phone layer set, tab icon, deploy fix)
+**Last updated:** 2026-11-30 (Straits depth repair, layers rebuilt, shader revalidated)
 **Read this first.** Single source of truth for project state.
 `reports/data-audit.md` holds the detailed source inventory.
 `reports/artifacts.md` holds the cross-source artifact audit and the
@@ -340,8 +340,8 @@ source and must be reported in validation.
 | Melt term | ✅ v2 canonical: arm A kept, `k = 1.6865`, `C1 = 34.38`, `m = 0.3318` |
 | Production P 1950–2025 | ✅ 76/76 `data/derived/pdd/pdd_YYYY.npz`, E2 verified |
 | Shoreline mask gate | ✅ HydroLAKES + ESI St Marys + DNR-wins; 33,015,374 px; `build_shoreline_mask.py` |
-| Per-pixel depth rasters | ⚠️ 3″ depth + mask, 24 GL / 14 inland tiles; `verify_rasters.py` PASS, but 717 km² near the Straits sits on the 1 m floor (`audit_gl_depth_gaps.py`) |
-| Depth-gap audit | ✅ `diagnostics/gl_depth_gaps.{csv,txt}` + `reports/figures/gl_depth_gap_straits.png` |
+| Per-pixel depth rasters | ✅ 3″ depth + mask, 24 GL / 14 inland tiles; `verify_rasters.py` PASS; 117,659 gap px repaired, 0 holes (`audit_gl_depth_gaps.py`) |
+| Depth-gap audit | ✅ `diagnostics/gl_depth_gaps.{csv,txt}` + `reports/figures/gl_depth_gap_straits.png`; pre-fix backup used for the before/after |
 | Per-season S/P web fields | ✅ 75 seasons 1950/51–2024/25, 89.3 MB; `build_web_fields.py` |
 | Web layers (6″ cov + depth) | ✅ `gl_cov/dep`, `inland_cov/dep`, 2.3 MB total; `build_web_layers.py` |
 | Viewer + local server | ✅ `web/` WebGL2 app, `serve_web.py`, shader validated vs Python |
@@ -391,14 +391,14 @@ source and must be reported in validation.
     Georgian Bay islands, labels — checked. Remaining: confirm `web/README.md`
     and the report sections stay current, and give the user the serving
     command.
-11. **Depth repair at the Straits** (gate, see open questions): on approval,
-    change `build_rasters.py` so a lake-code pixel falls back to any bathy
-    tile that has water there, rebuild the 3″ rasters, rebuild `web/layers`,
-    then re-run `verify_rasters.py` and `validate_shader.py`.
-12. **Deep-basin limitation**: document, in the notebook Results section, that
-    the model over-predicts ice over the deep basins. A physical fix (heat
-    storage or mixing) needs Great Lakes ice-cover observations and a new
-    term, not a refit of the current constants.
+11. **Depth repair at the Straits** — DONE 2026-11-30: `build_rasters.py` falls
+    back to any overlapping bathy tile, the rasters and web layers were rebuilt,
+    and `verify_rasters.py` and `validate_shader.py` pass. See the log entry.
+12. **Deep-basin limitation**: the model over-predicts ice over the deep basins
+    (55/75 seasons freeze all of Lake Michigan). The user chose to pursue a
+    heat-storage term rather than only caption it; that needs Great Lakes
+    ice-cover observations and a new fit, and stops at a gate before any model
+    change. Until then the map is unchanged and the caveat stands.
 
 ---
 
@@ -428,14 +428,14 @@ source and must be reported in validation.
 
 **Map and product:**
 
-- **Repair the Straits depth gap now?** 541 km² of western Huron and 176 km² of
-  northern Michigan are drawn at 1 m because their depth is read only from the
-  lake's own bathy tile. The overlapping tile has valid depths (p50 20–21 m).
-  Fix is mechanical but rebuilds the rasters, web layers and shader check.
-- **What to do about the deep basins?** 55/75 seasons show 100% Lake Michigan
-  ice cover, which is not credible. Options: accept and caption it as a known
-  limitation; or add a heat-storage/mixing term, which needs Great Lakes
-  ice-cover data and a fresh fit. No parameter change is proposed.
+- **Straits depth repair — approved and applied 2026-11-30.** 117,659 px of
+  western Huron and northern Michigan now take depth from the overlapping bathy
+  tile; the audit reports 0 holes and the rebuilt layers and shader check pass.
+- **Deep basins — decision: pursue a heat-storage term.** 55/75 seasons show
+  100% Lake Michigan ice cover, which is not credible. The next step is to
+  identify Great Lakes ice-cover observations, define a candidate term, and
+  agree a fitting/validation protocol. That work stops at a gate before the
+  model or the map changes; no parameter change is proposed now.
 
 - Great Lakes shoreline polygons for clipping: Natural Earth 10 m, or derive from
   the NOAA bathymetry mask?
@@ -1239,3 +1239,33 @@ Newest last. Kept so the project can be resumed from this file alone.
   the overlapping tile (the union already proves one has water). It requires
   rebuilding the 3″ rasters, the web layers and the shader check, so it is held
   at the gate below rather than applied silently.
+
+**2026-11-30 - Straits depth repaired, layers rebuilt, shader revalidated**
+- Approved and applied. `build_rasters.py` now collects the union mask first,
+  then fills any lake-code pixel whose own tile has no water from whichever
+  bathy tile does: `Depth fallback from overlapping tiles: 118,022 px`.
+- The post-fix audit reports **0 holes**. Against the pre-fix backup,
+  **117,659 px repaired**: Huron 89,095 px = 530 km² (0.92% of the lake),
+  Michigan 28,564 px = 169 km² (0.31%). Restored depth: Huron p50 20.6 m,
+  p90 41.5 m, max 71.9 m; Michigan p50 14.2 m, p90 23.3 m, max 27.1 m, worth
+  104 and 91 °C·day of the depth term. `reports/figures/gl_depth_gap_straits.png`
+  now compares the backup with the current product.
+- `verify_rasters.py` PASS: 33,015,374 Great Lakes water px, 493,108 inland,
+  no depth below 1 m on water, St Marys mouth clear. The 14 inland tiles are
+  **byte-identical** to the backup (md5 per tile), so the repair touched only
+  Great Lakes depth.
+- Web layers rebuilt at 6″ and 12″. Spot check in `gl_dep.png`: the western
+  Huron gap at -84.70, 45.85 reads 8.2 m (was 1.0 m); at -84.60, 45.90 it
+  reads 25.8 m (was 1.0 m).
+- **Shader validation now passes at a view that forces mip 0.** New capture
+  `python/capture_shader_samples.js` zooms to half a 6″ texel per screen pixel
+  (zoom 14.67) and samples eight regions: the Straits, the Michigan, Superior
+  and Huron deep basins, Georgian Bay, Torch and Houghton lakes, and St Marys.
+  5,184 samples: **2,002 flat, worst error 1.0/255**; 3,182 gradient samples,
+  **worst 2.0/255**; overall PASS.
+- The earlier statewide capture failed for two reasons that were not shader
+  bugs: one screen pixel covers ~13 texels there, so the GPU correctly samples
+  mip 3-4 while the reference used mip 0; and `validate_shader.py` let the
+  inland layer overwrite the Great Lakes layer and ignored `u_inlandFade`. The
+  validator now mirrors the shader's exact layer order and thresholds, takes
+  `--inland-fade`, and the capture procedure is committed as a snippet.
