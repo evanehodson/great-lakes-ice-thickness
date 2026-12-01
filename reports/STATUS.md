@@ -272,6 +272,8 @@ Run with `$env:PYTHONIOENCODING="utf-8"` in PowerShell.
 | `compare_pdd_definitions.py` | Hourly trial -> H, P4, M4 vs GHCN 1966; pre-written selection rule | `pdd_trial/*.npz`, `pdd_definition_comparison_1966.csv` |
 | `pull_pdd.py` | Resumable sequential hourly pull, 1966-1970 then 1971-2025 then 1950-1965; retries, status, no silent P=0 | `raw/era5/pdd_YYYY_hourly.zip`, `diagnostics/pdd_pull_*` |
 | `apply_pdd_rule.py` | Build H, P4, M4 for 1966-1970 and apply the pre-written GHCN rule | `pdd_definition_rule_*.csv`, `diagnostics/pdd_rule_1966_1970.txt` |
+| `peak_thickness_series.py` | Pre-registered basin-mean peak thickness per season/lake; Mann-Kendall, Theil-Sen, Fisher, logit; video peak frames | `diagnostics/peak_thickness_series.csv`, `video_peak_frames.csv`, `peak_thickness_trend.txt`, `reports/figures/peak_thickness_trend.png` |
+| `make_timelapse.py` | 75 season peaks captured from the real page via Playwright, encoded to a 5 s MP4 | `reports/media/ice_timelapse_1950_2025_5s.mp4` |
 
 `fetch_era5.py` is resumable: existing `cfdd_YYYY.npz` are skipped and
 `carry_YYYY.npy` makes an interrupted run safe to restart.
@@ -345,6 +347,8 @@ source and must be reported in validation.
 | Per-season S/P web fields | ✅ 75 seasons 1950/51–2024/25, 89.3 MB; `build_web_fields.py` |
 | Web layers (6″ cov + depth) | ✅ `gl_cov/dep`, `inland_cov/dep`, 2.3 MB total; `build_web_layers.py` |
 | Viewer + local server | ✅ `web/` WebGL2 app, `serve_web.py`, shader validated vs Python |
+| Peak-thickness trend tests | ✅ `peak_thickness_series.py` — pre-registered; MK significant on all three lakes |
+| 5 s time-lapse video | ✅ `reports/media/ice_timelapse_1950_2025_5s.mp4`, 1920×1080, 5.00 s, 0.44 MB |
 
 ---
 
@@ -398,6 +402,10 @@ source and must be reported in validation.
     fitted as pre-registered and rejected (25.8% improvement against a 30%
     threshold; the shelf limits it further). The model is unchanged and the
     caveat is on the page. See §8 of `reports/heat-storage-plan.md`.
+13. **Trend statistic and 5 s video** — DONE 2026-11-30: pre-registered
+    basin-mean peak thickness series, Mann-Kendall / Theil-Sen / Fisher /
+    logistic tests on three lakes, and the 1950–2025 time lapse encoded at
+    1920×1080 for 5.00 s. See the log entry.
 
 ---
 
@@ -1337,3 +1345,45 @@ Newest last. Kept so the project can be resumed from this file alone.
   redundant.
 - Model, web fields and layers unchanged. The page's Results section now states
   the limitation with these numbers, and §8 of the plan records the outcome.
+
+**2026-11-30 - Peak-thickness trend tests (pre-registered) and a 5 s time lapse**
+- **Pre-registration, written before any number was computed and never edited
+  afterwards.** One summary per season per lake: the cos(latitude)-weighted
+  basin-mean ice thickness at the frame where that lake's ice-covered area is
+  largest (the same frame and weighting the diagnostic already reports). Record
+  1950-51 to 2024-25, 75 seasons, no gaps or exclusions. A low ice year is below
+  the **25th percentile of that lake's own 75-season record** (linear
+  interpolation), fixed before the tests. Halves: first 38 (1950-51…1987-88)
+  against last 37 (1988-89…2024-25). Tests: two-sided Mann-Kendall at 0.05 with
+  the tie-corrected variance and continuity correction; Theil-Sen slope with its
+  95% interval; Fisher's exact test on the low/high by half 2×2; logistic
+  regression of low-year on year (Wald p, odds ratio per decade). Primary lake
+  **Michigan**, declared in advance; Superior and Huron reported identically.
+- `python/peak_thickness_series.py` (25 s, exits 0) writes
+  `diagnostics/peak_thickness_series.csv`, `diagnostics/video_peak_frames.csv`,
+  `diagnostics/peak_thickness_trend.txt` and
+  `reports/figures/peak_thickness_trend.png`.
+- Results (basin-mean peak thickness, cm):
+  - **Michigan (primary):** Mann-Kendall p < 0.001, Theil-Sen **-0.69 cm/decade
+    (95% CI -1.14 to -0.33)**; low years 6/38 → 13/37, Fisher p = 0.067, logit
+    odds 1.51 per decade (p = 0.005). Median 20.8 cm, record 3.1-26.6 cm.
+  - **Huron:** p < 0.001, -0.42 cm/decade (-0.62 to -0.24); low years 4/38 →
+    15/37, Fisher **p = 0.004**, odds 1.90 per decade.
+  - **Superior:** p = 0.034, -0.17 cm/decade (-0.34 to -0.02); low years 7/38 →
+    12/37, Fisher p = 0.192.
+- Observed cross-check, same tests on GLERL peak ice cover (percent, not
+  thickness), 1973-2026, 54 ice years: Superior p = 0.026, -6.4 pp/decade;
+  Michigan p = 0.082, -2.4 pp/decade; Huron p = 0.085, -3.8 pp/decade. Same sign
+  as the model everywhere, significant only on Superior in this shorter record.
+- The model is forced by ERA5 freezing degree-days, so these are trends in the
+  forcing expressed through the ice model, **not an independent measurement**.
+  Stated as such on the page.
+- `python/make_timelapse.py` captures one still per winter at the frame where the
+  three-lake combined ice area is largest (75 frames at 15 fps = exactly
+  5.00 s), from the real page through Playwright with SwiftShader WebGL, and
+  encodes with ffmpeg to
+  `reports/media/ice_timelapse_1950_2025_5s.mp4`: H.264, yuv420p, 1920×1080,
+  30 fps, faststart, 5.000 s, 0.44 MB. `#chrome`, `#scrim` and `#notebook` are
+  hidden and the stage is fixed to the viewport; the injected caption reads
+  `1950–51` / `3 Feb 1951`, with a fixed "Model guidance, not a measurement"
+  note. Frames were spot-checked from the encoded file.
