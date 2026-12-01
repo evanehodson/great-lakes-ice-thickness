@@ -1387,3 +1387,18 @@ Newest last. Kept so the project can be resumed from this file alone.
   hidden and the stage is fixed to the viewport; the injected caption reads
   `1950–51` / `3 Feb 1951`, with a fixed "Model guidance, not a measurement"
   note. Frames were spot-checked from the encoded file.
+
+**2026-11-30 - Full-resolution Superior and Huron diagnostics complete**
+- `python/lake_michigan_ice.py --lake {Superior,Huron} --all` ran over all 75
+  seasons and wrote `diagnostics/lake_ice_area_superior_all.csv` and
+  `lake_ice_area_huron_all.csv`, 75 rows each. Superior's basin-mean peak
+  cover has median 100.0% (min 94.8%, fully frozen in 74 of 75 seasons); Huron
+  median 100.0% (min 44.9%, fully frozen in 68 of 75). The first Superior
+  attempt left an empty log and no CSV; the re-run completed normally.
+- `glerl_ice_compare.py` now compares all three lakes from the 3 arc-second
+  diagnostic, with no 0.04° fallback. The reported numbers are **unchanged**
+  (Superior 99.9% vs 59.6%, +40.3 pp; Michigan 90.4% vs 38.9%, +51.5 pp; Huron
+  97.4% vs 63.1%, +34.3 pp), and the two sources agree to **0.00-0.02 pp mean,
+  0.3 pp max** across 53 seasons per lake — so the fallback previously used was
+  sound rather than merely convenient.
+- The figure was regenerated; the page, model and layers are untouched.
