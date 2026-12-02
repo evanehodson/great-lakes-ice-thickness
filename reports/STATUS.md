@@ -273,7 +273,7 @@ Run with `$env:PYTHONIOENCODING="utf-8"` in PowerShell.
 | `pull_pdd.py` | Resumable sequential hourly pull, 1966-1970 then 1971-2025 then 1950-1965; retries, status, no silent P=0 | `raw/era5/pdd_YYYY_hourly.zip`, `diagnostics/pdd_pull_*` |
 | `apply_pdd_rule.py` | Build H, P4, M4 for 1966-1970 and apply the pre-written GHCN rule | `pdd_definition_rule_*.csv`, `diagnostics/pdd_rule_1966_1970.txt` |
 | `peak_thickness_series.py` | Pre-registered basin-mean peak thickness per season/lake; Mann-Kendall, Theil-Sen, Fisher, logit; video peak frames | `diagnostics/peak_thickness_series.csv`, `video_peak_frames.csv`, `peak_thickness_trend.txt`, `reports/figures/peak_thickness_trend.png` |
-| `make_timelapse.py` | Two cuts from the real page via Playwright: 5 s peak, 30 s seasonal (flash-rate guarded) | `reports/media/ice_timelapse_1950_2025_{5s,30s_seasonal}.mp4` |
+| `make_timelapse.py` | Three cuts from the real page via Playwright: 5 s peak, 30 s seasonal, 4× run over a year range | `reports/media/ice_timelapse_{5s,30s_seasonal,1980_2000_run}.mp4` |
 
 `fetch_era5.py` is resumable: existing `cfdd_YYYY.npz` are skipped and
 `carry_YYYY.npy` makes an interrupted run safe to restart.
@@ -350,6 +350,7 @@ source and must be reported in validation.
 | Peak-thickness trend tests | ✅ `peak_thickness_series.py` — pre-registered; MK significant on all three lakes |
 | 5 s time-lapse video | ✅ `reports/media/ice_timelapse_1950_2025_5s.mp4`, 1920×1080, 5.00 s, 0.43 MB |
 | 30 s seasonal video | ✅ `reports/media/ice_timelapse_1950_2025_30s_seasonal.mp4`, 1920×1080, 30.00 s, 4.6 MB |
+| 4× run video, 1980–1999 | ✅ `reports/media/ice_timelapse_1980_2000_run.mp4`, 1920×1080, 38.65 s, 48 fps, 7.2 MB |
 
 ---
 
@@ -1430,3 +1431,18 @@ Newest last. Kept so the project can be resumed from this file alone.
   30.000 s / 900 frames, both 1920x1080 30 fps H.264 yuv420p.
 - `python/make_timelapse.py --mode peak|pulse`, `--fps` for the still cadence and
   `--rate` for the container; `--limit 8` renders two winters for inspection.
+
+**2026-12-01 - A 4x run of the real animation, 1980-1999**
+- A peak cut and a four-step pulse both compress the season away. The
+  straightest answer is the page's own animation, run faster:
+  `python/make_timelapse.py --mode run --from-year 1980 --to-year 2000
+  --speed 4` walks **every** 3-day frame of **every** winter in the range —
+  1,855 frames — and encodes them at 48 fps, exactly 4x the page's 12 fps.
+- Output `reports/media/ice_timelapse_1980_2000_run.mp4`: 1920x1080, 48 fps,
+  1,855 frames, **38.65 s**, 7.2 MB, H.264 yuv420p faststart. Nothing is
+  subsampled, so freeze-up and melt-out are visible in all 20 winters.
+- Caption carries the season and the real frame date (`13 Apr 1990`); the footer
+  reads "4x speed, every third day" next to the model-guidance note.
+- `--from-year`/`--to-year` are half-open (1980-2000 means seasons 1980-81 to
+  1999-2000); `--speed` scales the cadence, so 1990-2000 at 4x gives ~19 s.
+  Verified from the encoded file: 1,855 frames, 38.645833 s, 48/1 fps.
