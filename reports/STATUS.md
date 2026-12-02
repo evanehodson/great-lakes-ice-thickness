@@ -1446,3 +1446,36 @@ Newest last. Kept so the project can be resumed from this file alone.
 - `--from-year`/`--to-year` are half-open (1980-2000 means seasons 1980-81 to
   1999-2000); `--speed` scales the cadence, so 1990-2000 at 4x gives ~19 s.
   Verified from the encoded file: 1,855 frames, 38.645833 s, 48/1 fps.
+
+**2026-12-01 - Trend robustness: autocorrelation, block bootstrap, threshold sweep**
+- The pre-registered result stands, but the naive Mann-Kendall p assumes
+  independent winters. Three checks were added **after** the headline was fixed
+  and are reported separately, not used to choose it:
+  - **Hamed-Rao variance correction** (AR(1) lag-1 term estimated on the
+    Theil-Sen residuals, Salas bias-corrected, carried through the
+    n(n-1)(n-2) weighting). Lag-1 r is +0.02 (Michigan), +0.16 (Huron), +0.17
+    (Superior); the variance factor is 1.10 / 1.48 / 1.51. Corrected p:
+    **Michigan < 0.001, Huron < 0.001, Superior 0.084** — Superior's thinning
+    is not robust to persistence.
+  - **Moving-block bootstrap** of the Theil-Sen slope (5-year blocks, 2,000
+    draws, fixed seed): Michigan **-1.13 to -0.20** cm/decade, Huron -0.65 to
+    -0.20, Superior -0.37 to +0.08 (includes zero). The analytic intervals are
+    barely narrower, so persistence is not inflating the headline.
+  - **Threshold sweep** at the 20th/25th/33rd percentile: Huron's low-ice
+    winters stay significant at all three (Fisher p = 0.001 / 0.004 / 0.007);
+    Michigan is 0.047 / 0.067 / 0.226, so its frequency result depends on the
+    cut; Superior never (0.158 / 0.192 / 0.469).
+- First implementation of Hamed-Rao multiplied the variance by n/n* where n*
+  was already that ratio, inflating the variance 50-70x and returning p = 0.66.
+  Fixed before anything was reported.
+- **Observed comparison, now like for like**: the model is run over exactly the
+  GLERL overlap years. Observed peak cover 1973-2026 falls on Superior
+  (p = 0.026, -6.4 pp/decade), with the same sign on Michigan (p = 0.082) and
+  Huron (p = 0.085). Model-observed r = +0.22 / +0.47 / +0.46. The model's own
+  peak cover is **saturated at 100% in 52/53 (Superior), 37/53 (Michigan) and
+  46/53 (Huron)** seasons, so its extent trend is flat by construction: the
+  model can express the observed decline in thickness, not in area. That is the
+  same over-freezing defect the heat-storage section describes.
+- The page's Results section now carries the corrected p, the block interval,
+  the threshold sweep and the saturation caveat. Figure titles show MK and HR p
+  side by side.
